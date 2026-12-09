@@ -90,6 +90,8 @@ typedef struct {
   int matches_per_cand;     /* matches averaged per candidate */
   float sigma;
   float expert_ramp;        /* 0..1 ADC ramp for Expert training (1.0f = full 100% Expert AI) */
+  int p_start;              /* Coordinate-Block ES start param index (0 or MAC_PARAMS) */
+  int p_end;                /* Coordinate-Block ES end param index (MAC_PARAMS or total) */
   uint64_t gen_seed;
   uint64_t pair_seeds[MAX_POP];
 
@@ -117,7 +119,7 @@ static DWORD WINAPI es_worker_proc(LPVOID arg) {
 
     *cand = *job->base_model;
     float sc = sign * job->sigma;
-    for (int i = 0; i < COH2_LNN_MOE_PARAMS; ++i) {
+    for (int i = job->p_start; i < job->p_end; ++i) {
       cand->w[i] += sc * noise_at(pseed, i);
     }
 
@@ -127,7 +129,8 @@ static DWORD WINAPI es_worker_proc(LPVOID arg) {
 
     for (int m = 0; m < job->matches_per_cand; ++m) {
       uint64_t mseed = job->gen_seed ^ ((uint64_t)(m + 1) * 0xd6e8feb86659fd93ULL) ^ ((uint64_t)pair * 0xa5a5a5a5ULL);
-      int map_idx = (int)((job->gen_seed + (uint64_t)m) % (uint64_t)g_num_maps);
+      /* Cover ALL 5 real CoH2 maps uniformly every generation (each antithetic pair shares identical map+seed!) */
+      int map_idx = (int)(((uint64_t)pair + (uint64_t)m) % (uint64_t)g_num_maps);
       bool swap = ((m & 1) != 0);
 
       int o_ctrl = job->opp_ctrl;
@@ -287,14 +290,15 @@ static EvalSummary run_parallel_eval(int n_threads, int n_games,
 typedef struct {
   float m[COH2_LNN_MOE_PARAMS];
   float v[COH2_LNN_MOE_PARAMS];
-  int t;
+  int t_mac;
+  int t_mic;
 } AdamState;
 
 static void es_generation_step(Coh2LnnMoeModel *model, AdamState *adam,
                                int n_threads, int pop_pairs, int matches_per_cand,
                                int opp_ctrl, int opp_diff, const Coh2LnnMoeModel *opp_model,
                                const Coh2LnnMoeModel *hof_pool, int hof_count, bool expert_anchor,
-                               float expert_ramp,
+                               float expert_ramp, int block_mode,
                                float sigma, float lr, float weight_decay, uint64_t gen_seed,
                                float *out_mean_wr, float *out_mean_fit, float *out_moe_bal,
                                int *out_matches_run) {
@@ -308,6 +312,8 @@ static void es_generation_step(Coh2LnnMoeModel *model, AdamState *adam,
   job->hof_count = hof_count;
   job->use_expert_anchor = expert_anchor;
   job->expert_ramp = expert_ramp;
+  job->p_start = (block_mode == 2) ? MAC_PARAMS : 0;
+  job->p_end   = (block_mode == 1) ? MAC_PARAMS : COH2_LNN_MOE_PARAMS;
   job->pop_pairs = pop_pairs;
   job->matches_per_cand = matches_per_cand;
   job->sigma = sigma;
@@ -353,14 +359,17 @@ static void es_generation_step(Coh2LnnMoeModel *model, AdamState *adam,
   *out_moe_bal = b_sum / (float)N;
   *out_matches_run = (int)job->total_matches;
 
-  /* Adam ascent step (maximize shaped fitness) */
-  adam->t++;
+  /* Adam ascent step (maximize shaped fitness; per-block exact bias correction!) */
+  if (job->p_start < MAC_PARAMS) adam->t_mac++;
+  if (job->p_end > MAC_PARAMS) adam->t_mic++;
   const float b1 = 0.9f, b2 = 0.999f, eps = 1e-8f;
-  float bc1 = 1.0f - powf(b1, (float)adam->t);
-  float bc2 = 1.0f - powf(b2, (float)adam->t);
+  float bc1_mac = 1.0f - powf(b1, (float)(adam->t_mac > 0 ? adam->t_mac : 1));
+  float bc2_mac = 1.0f - powf(b2, (float)(adam->t_mac > 0 ? adam->t_mac : 1));
+  float bc1_mic = 1.0f - powf(b1, (float)(adam->t_mic > 0 ? adam->t_mic : 1));
+  float bc2_mic = 1.0f - powf(b2, (float)(adam->t_mic > 0 ? adam->t_mic : 1));
   float norm = 1.0f / ((float)pop_pairs * sigma);
 
-  for (int i = 0; i < COH2_LNN_MOE_PARAMS; ++i) {
+  for (int i = job->p_start; i < job->p_end; ++i) {
     float g = 0.0f;
     for (int p = 0; p < pop_pairs; ++p) {
       g += diff[p] * noise_at(job->pair_seeds[p], i);
@@ -368,6 +377,8 @@ static void es_generation_step(Coh2LnnMoeModel *model, AdamState *adam,
     g = g * norm - weight_decay * model->w[i];
     adam->m[i] = b1 * adam->m[i] + (1.0f - b1) * g;
     adam->v[i] = b2 * adam->v[i] + (1.0f - b2) * g * g;
+    float bc1 = (i < MAC_PARAMS) ? bc1_mac : bc1_mic;
+    float bc2 = (i < MAC_PARAMS) ? bc2_mac : bc2_mic;
     float mhat = adam->m[i] / bc1;
     float vhat = adam->v[i] / bc2;
     model->w[i] = coh2_clampf(model->w[i] + lr * mhat / (sqrtf(vhat) + eps), -4.0f, 4.0f);
@@ -447,14 +458,15 @@ static bool train_faction_vs_ai(Coh2LnnMoeModel *model, const char *ckpt_dir, co
   float best_stage_fit = base_ev.avg_fit;
   int gens_on_tier = 0;
   float expert_ramp = 1.0f;
+  int low_wr_streak = 0;
   if (diff == AI_DIFF_EXPERT) {
-    if (base_ev.win_rate < 12.0f) expert_ramp = 0.30f;
-    else if (base_ev.win_rate < 25.0f) expert_ramp = 0.65f;
-    else if (base_ev.win_rate < 45.0f) expert_ramp = 0.80f;
+    if (base_ev.win_rate < 35.0f) expert_ramp = 0.20f;
+    else if (base_ev.win_rate < 55.0f) expert_ramp = 0.50f;
+    else if (base_ev.win_rate < 70.0f) expert_ramp = 0.80f;
     else expert_ramp = 1.0f;
   }
   if (diff == AI_DIFF_EXPERT && expert_ramp < 1.0f) {
-    printf(">>> [%s] Starting smooth ADC Expert Curriculum at ramp=%.0f%% (evals ALWAYS 100%% full Expert AI!) <<<\n",
+    printf(">>> [%s] Starting smooth full-dim ADC Expert Curriculum at ramp=%.0f%% (evals ALWAYS 100%% full Expert AI!) <<<\n",
            fac_name, expert_ramp * 100.0f);
     fflush(stdout);
   }
@@ -466,22 +478,38 @@ static bool train_faction_vs_ai(Coh2LnnMoeModel *model, const char *ckpt_dir, co
     double t0 = wall_sec();
     float tr_wr = 0.0f, tr_fit = 0.0f, tr_bal = 0.0f;
     int m_run = 0;
-    int mpc = (diff >= AI_DIFF_HARD) ? 3 : 2;
+    int mpc = (diff >= AI_DIFF_EXPERT) ? 4 : ((diff >= AI_DIFF_HARD) ? 3 : 2);
     uint64_t gseed = 0x10000001ULL * (uint64_t)(model->generation + 1) ^ ((uint64_t)model->faction << 40);
-    float cur_sigma = sigma * (diff >= AI_DIFF_EXPERT ? 0.85f : (diff >= AI_DIFF_HARD ? 0.90f : 1.0f));
-    float cur_lr = lr * (diff >= AI_DIFF_EXPERT ? 0.85f : (diff >= AI_DIFF_HARD ? 0.90f : 1.0f));
+    float cur_sigma = sigma * (diff >= AI_DIFF_EXPERT ? 0.90f : (diff >= AI_DIFF_HARD ? 0.92f : 1.0f));
+    float cur_lr = lr * (diff >= AI_DIFF_EXPERT ? 0.90f : (diff >= AI_DIFF_HARD ? 0.92f : 1.0f));
 
     bool mix_prev = (diff >= AI_DIFF_ULTRA);
     float use_ramp = (diff == AI_DIFF_EXPERT) ? expert_ramp : 1.0f;
+    /* Coordinate-Block ES on Hard/Expert: alternate Joint (0) -> Macro-only (1) -> Micro-only (2) for 2.5x lower variance! */
+    int block_mode = (diff >= AI_DIFF_HARD) ? (g % 3) : 0;
     es_generation_step(model, adam, n_threads, pop_pairs, mpc,
-                       CTRL_BUILTIN_AI, diff, NULL, NULL, 0, mix_prev, use_ramp,
+                       CTRL_BUILTIN_AI, diff, NULL, NULL, 0, mix_prev, use_ramp, block_mode,
                        cur_sigma, cur_lr, 0.0005f, gseed,
                        &tr_wr, &tr_fit, &tr_bal, &m_run);
-    if (diff == AI_DIFF_EXPERT && expert_ramp < 1.0f && tr_wr >= 58.0f) {
-      expert_ramp = fminf(1.0f, expert_ramp + 0.15f);
-      printf(">>> [%s gen=%03d] ADC Curriculum Ramp -> %.0f%% (trWR=%.1f%%)! <<<\n",
-             fac_name, model->generation, expert_ramp * 100.0f, tr_wr);
-      fflush(stdout);
+    if (diff == AI_DIFF_EXPERT) {
+      if (expert_ramp < 1.0f && tr_wr >= 60.0f) {
+        expert_ramp = fminf(1.0f, expert_ramp + 0.10f);
+        low_wr_streak = 0;
+        printf(">>> [%s gen=%03d] ADC Curriculum Ramp UP   -> %.0f%% (trWR=%.1f%%)! <<<\n",
+               fac_name, model->generation, expert_ramp * 100.0f, tr_wr);
+        fflush(stdout);
+      } else if (expert_ramp > 0.15f && tr_wr < 28.0f) {
+        low_wr_streak++;
+        if (low_wr_streak >= 3) {
+          expert_ramp = fmaxf(0.15f, expert_ramp - 0.10f);
+          low_wr_streak = 0;
+          printf(">>> [%s gen=%03d] ADC Curriculum Ramp DOWN -> %.0f%% (trWR=%.1f%%, keeping dense ES gradient!) <<<\n",
+                 fac_name, model->generation, expert_ramp * 100.0f, tr_wr);
+          fflush(stdout);
+        }
+      } else {
+        low_wr_streak = 0;
+      }
     }
     double dt_s = wall_sec() - t0;
     double ms_m = (dt_s * 1000.0) / (double)(m_run > 0 ? m_run : 1);
@@ -552,7 +580,8 @@ static bool train_faction_vs_ai(Coh2LnnMoeModel *model, const char *ckpt_dir, co
           }
           diff++;
           gens_on_tier = 0;
-          expert_ramp = (diff == AI_DIFF_EXPERT) ? 0.30f : 1.0f;
+          low_wr_streak = 0;
+          expert_ramp = (diff == AI_DIFF_EXPERT) ? 0.20f : 1.0f;
           best_stage_wr = -1.0f;
           best_stage_fit = -1e9f;
           memset(adam, 0, sizeof(*adam));
@@ -618,7 +647,7 @@ static void train_selfplay_arms_race(Coh2LnnMoeModel *sov, const char *sov_path,
         uint64_t gseed = 0x55550001ULL * (uint64_t)(me->generation + 1) ^ ((uint64_t)r << 32);
 
         es_generation_step(me, adam, n_threads, pop_pairs, 4,
-                           CTRL_LNN_MOE, 0, opp, opp_hof, opp_hof_n, true, 1.0f,
+                           CTRL_LNN_MOE, 0, opp, opp_hof, opp_hof_n, true, 1.0f, (g % 3),
                            sigma * 0.70f, lr * 0.70f, 0.0005f, gseed,
                            &tr_wr, &tr_fit, &tr_bal, &m_run);
         double dt_s = wall_sec() - t0;

@@ -1063,24 +1063,7 @@ static void sim_model_macro_step(SimState *st, int side, float dt_macro) {
     sim_try_commander_ability(st, side);
   }
 
-  /* 1. Reinforce squads near HQ if reinforce priority is positive */
-  float reinf_pref = out[19];
-  if (reinf_pref > -0.25f) {
-    for (int i = 0; i < SIM_MAX_SQUADS; ++i) {
-      SimSquad *s = &pl->sq[i];
-      if (!s->alive || s->reinf_timer > 0.0f) continue;
-      const Coh2UnitSpec *u = &COH2_UNITS[pl->faction][s->unit_idx];
-      if (u->is_vehicle || s->n_models >= u->n_models) continue;
-      if (sim_dist(s->x, s->z, hqx, hqz) < 42.0f && pl->mp >= u->reinf_mp) {
-        pl->mp -= u->reinf_mp;
-        s->reinf_timer = u->reinf_sec;
-        pl->reinforces_done++;
-        pl->resource_spend_eff += u->reinf_mp;
-      }
-    }
-  }
-
-  /* 2. Upgrades (exact real CoH2 RGD costs & order matching live_bridge.py!) */
+  /* 1. Upgrades (exact real CoH2 RGD costs & order matching live_bridge.py!) */
   if (out[21] > 0.20f) {
     float heal_mp = (pl->faction == COH2_FAC_SOVIET) ? 200.0f : 150.0f;
     float heal_mu = (pl->faction == COH2_FAC_SOVIET) ? 0.0f   : 60.0f;
@@ -1103,13 +1086,14 @@ static void sim_model_macro_step(SimState *st, int side, float dt_macro) {
     }
   }
 
-  /* 3. Choose highest-scoring legal tech building OR unit production/Commander call-in!
+  /* 2. Choose highest-scoring legal tech building OR unit production/Commander call-in FIRST
+        so HQ Reinforce cannot starve fuel-ready T4 / T-34/76 / T-34/85 / Panzer IV production!
         out[23] is the learned neural Tech-Up Gate (>0 prioritizes next fuel-ready tech building over T0 spam);
         out[24] is the learned neural Anti-Armor/Tank Shift when enemy armor is detected! */
   float best_sc = -1e9f;
   int best_action = -1; /* 0..3 = build tier 1..4, 10..24 = produce/call-in unit 0..14 */
   bool best_affordable = false;
-  bool save_fuel = (out[20] > 0.65f) && (pl->fuel < 150.0f) && (pl->mp < 480.0f);
+  bool save_fuel = (out[20] > 0.55f) && (pl->fuel < 150.0f) && (pl->mp < 480.0f);
   float tech_shift = 3.0f * coh2_fast_tanhf(out[23]); /* smooth ES-friendly neural Tech-Up Gate (1:1 with live_bridge.py!) */
   float armor_shift = (seen_armor > 0.1f) ? (2.5f * coh2_fast_tanhf(out[24])) : 0.0f;
   bool has_idle_eng = false;
@@ -1135,7 +1119,7 @@ static void sim_model_macro_step(SimState *st, int side, float dt_macro) {
     bool afford = (pl->mp >= need_mp && pl->fuel >= need_fuel);
     bool saveable = (!afford && pl->fuel >= need_fuel * 0.65f && pl->mp < 560.0f && need_mp <= 520.0f);
     if (afford || saveable) {
-      float sc = out[t - 1] + 0.4f + tech_shift;
+      float sc = out[t - 1] + 0.4f + tech_shift + ((pl->fuel >= need_fuel * 1.15f) ? 0.8f : 0.0f);
       if (sc > best_sc) { best_sc = sc; best_action = t - 1; best_affordable = afford; }
     }
   }
@@ -1186,6 +1170,24 @@ static void sim_model_macro_step(SimState *st, int side, float dt_macro) {
       sim_try_start_building(st, side, best_action + 1);
     } else if (best_action >= 10) {
       sim_try_queue_unit(st, side, best_action - 10);
+    }
+  }
+
+  /* 3. Reinforce squads near HQ AFTER affordable primary build/produce (1:1 with live_bridge.py!):
+        Never deadlock at-HQ reinforce hold; only spend MP on affordable tech/tanks first when ready! */
+  float reinf_pref = out[19];
+  if (reinf_pref > -0.25f) {
+    for (int i = 0; i < SIM_MAX_SQUADS; ++i) {
+      SimSquad *s = &pl->sq[i];
+      if (!s->alive || s->reinf_timer > 0.0f) continue;
+      const Coh2UnitSpec *u = &COH2_UNITS[pl->faction][s->unit_idx];
+      if (u->is_vehicle || s->n_models >= u->n_models) continue;
+      if (sim_dist(s->x, s->z, hqx, hqz) < 42.0f && pl->mp >= u->reinf_mp) {
+        pl->mp -= u->reinf_mp;
+        s->reinf_timer = u->reinf_sec;
+        pl->reinforces_done++;
+        pl->resource_spend_eff += u->reinf_mp;
+      }
     }
   }
 }
@@ -1338,6 +1340,15 @@ static void sim_model_micro_step(SimState *st, int side, float dt_micro) {
     }
     if (vp_unowned_m == 0) {
       logits[ORD_CAP_VP] -= 3.5f; /* All VPs already ours -> spill excess squads onto Fuel/Territory! */
+    }
+    /* 1:1 with live_bridge.py: prevent 6-squad 0-Fuel VP blobs so at least 1-2 squads secure the Fuel supply chain! */
+    if (!u->is_team_weapon && u->cap_rate > 0.01f && non_vp_unowned_m > 0) {
+      if (allies_vp >= 2 && allies_fuel == 0) {
+        logits[ORD_CAP_VP] -= 2.5f;
+        logits[ORD_CAP_FUEL] += 1.8f;
+      } else if (allies_vp >= 3) {
+        logits[ORD_CAP_VP] -= 1.2f * (float)(allies_vp - 2);
+      }
     }
     if (non_vp_unowned_m == 0) {
       logits[ORD_CAP_FUEL] -= 2.0f;
@@ -1502,8 +1513,13 @@ static void sim_model_micro_step(SimState *st, int side, float dt_micro) {
     if (out[12] > 0.35f && u->abil != ABIL_NONE && s->ability_cd <= 0.0f && near_e >= 0) {
       SimSquad *es = &en->sq[near_e];
       const Coh2UnitSpec *eu = &COH2_UNITS[en->faction][es->unit_idx];
+      float eff_dodge = COH2_AI_DIFFS[en->ai_diff].dodge_chance;
+      if (en->ai_diff == AI_DIFF_EXPERT && st->expert_ramp > 0.0f && st->expert_ramp < 0.999f) {
+        float hd = COH2_AI_DIFFS[AI_DIFF_HARD].dodge_chance;
+        eff_dodge = hd + st->expert_ramp * (eff_dodge - hd);
+      }
       bool ai_dodges = (en->ctrl_type == CTRL_BUILTIN_AI && !eu->is_vehicle && !es->retreating &&
-                        es->suppression < 0.70f && srng_f01(&st->rng) < COH2_AI_DIFFS[en->ai_diff].dodge_chance);
+                        es->suppression < 0.70f && srng_f01(&st->rng) < eff_dodge);
       if (u->abil == ABIL_AT_SNARE && eu->is_vehicle && near_ed <= 22.0f && pl->muni >= 25.0f &&
           (pl->faction == COH2_FAC_GERMAN || pl->global_upg_snare)) {
         pl->muni -= 25.0f; s->ability_cd = 25.0f;
@@ -1619,7 +1635,9 @@ static void sim_builtin_ai_step(SimState *st, int side) {
   bool allow_more = (pl->ai_diff >= AI_DIFF_HARD) || (pl->ai_diff == AI_DIFF_STANDARD && total_sq < 16) || (total_sq < 8);
   if (allow_more) {
     /* Authentic Combined-Arms AI Tech Progression: NEVER starve T2/T3 armor by rushing empty T4! */
-    float t_mul = is_ultra ? 0.55f : ((pl->ai_diff == AI_DIFF_EXPERT) ? 0.78f : ((pl->ai_personality == 2) ? 0.85f : 1.0f));
+    float exp_t_mul = (st->expert_ramp > 0.0f && st->expert_ramp < 0.999f)
+                      ? (1.0f + st->expert_ramp * (0.78f - 1.0f)) : 0.78f;
+    float t_mul = is_ultra ? 0.55f : ((pl->ai_diff == AI_DIFF_EXPERT) ? exp_t_mul : ((pl->ai_personality == 2) ? 0.85f : 1.0f));
     if (!pl->bldg_built[1] && !pl->bldg_in_progress[1]) sim_try_start_building(st, side, 1);
     if (pl->faction == COH2_FAC_GERMAN) {
       if (pl->bldg_built[1] && !pl->bldg_built[2] && !pl->bldg_in_progress[2] &&
@@ -1863,7 +1881,12 @@ static void sim_builtin_ai_step(SimState *st, int side) {
     if (!u->is_vehicle) {
       float ret_frac = (pl->ai_diff >= AI_DIFF_EXPERT) ? 0.45f : ((pl->ai_diff == AI_DIFF_HARD) ? 0.40f : ((pl->ai_diff == AI_DIFF_STANDARD) ? 0.32f : 0.18f));
       bool is_hurt = ((float)s->n_models / (float)u->n_models <= ret_frac) || (s->suppression >= 0.72f && s->n_models <= 2);
-      if (is_hurt && s->hurt_delay_t >= ds->retreat_delay) {
+      float eff_ret_delay = ds->retreat_delay;
+      if (pl->ai_diff == AI_DIFF_EXPERT && st->expert_ramp > 0.0f && st->expert_ramp < 0.999f) {
+        float hr = COH2_AI_DIFFS[AI_DIFF_HARD].retreat_delay;
+        eff_ret_delay = hr + st->expert_ramp * (eff_ret_delay - hr);
+      }
+      if (is_hurt && s->hurt_delay_t >= eff_ret_delay) {
         if (sim_dist(s->x, s->z, hqx, hqz) > 35.0f) {
           if (s->garrison_id >= 0) {
             st->gar_owner[s->garrison_id] = -1; st->gar_squad[s->garrison_id] = -1; s->garrison_id = -1;
@@ -2600,9 +2623,10 @@ static void sim_step_combat_and_world(SimState *st) {
         else if (pen < 5.0f && armor >= 15.0f) pen_prob = 0.0f; /* small arms bounce off tanks! */
       }
 
-      /* Fire volley */
+      /* Fire volley (authentic CoH2 range-interpolated burst shot count!) */
       int n_fire = (au->is_vehicle || au->is_team_weapon) ? 1 : a->n_models;
-      float expected_hits = (float)n_fire * au->shots_cycle * coh2_clampf(acc, 0.02f, 0.95f) * pen_prob;
+      float eff_shots = au->shots_cycle + (au->shots_cycle_far - au->shots_cycle) * rfrac;
+      float expected_hits = (float)n_fire * eff_shots * coh2_clampf(acc, 0.02f, 0.95f) * pen_prob;
       float total_dmg = expected_hits * au->dmg * dmg_mult;
       /* Add realistic coaxial MG damage vs infantry for tanks (with CoH2 range, move, cover & retreat falloff!) */
       if (au->is_vehicle && !tu->is_vehicle && au->coax_dps > 0.0f) {
@@ -2781,8 +2805,9 @@ static SimResult sim_run_match_ramp(const Coh2Map *map,
         if ((st.tick % mic_p) == 0) sim_model_micro_step(&st, side, SIM_DT * (float)mic_p);
       } else {
         /* Authentic AI replan interval scaling: Easy=7s, Std=3s, Hard=2s, Expert=1.5s, ULTRA=1.0s! */
+        int exp_period = (st.expert_ramp > 0.0f && st.expert_ramp < 0.50f) ? 4 : 3;
         int period = (st.p[side].ai_diff >= AI_DIFF_ULTRA) ? 2 :
-                     ((st.p[side].ai_diff == AI_DIFF_EXPERT) ? 3 :
+                     ((st.p[side].ai_diff == AI_DIFF_EXPERT) ? exp_period :
                      ((st.p[side].ai_diff == AI_DIFF_HARD) ? 4 :
                      ((st.p[side].ai_diff == AI_DIFF_STANDARD) ? 6 : 14)));
         if ((st.tick % period) == (side & 1)) sim_builtin_ai_step(&st, side);
@@ -2839,35 +2864,38 @@ static SimResult sim_run_match_ramp(const Coh2Map *map,
     res.dmg_dealt[s] = pl->dmg_dealt;
     res.moe_balance[s] = coh2_moe_balance_score(&pl->moe_usage);
 
-    /* Balanced High-Fidelity RTS Fitness:
-         1. Dominant terminal victory + speed bonus + VP margin
-         2. Squad preservation (heavy wipe penalty + retreat/reinforce discipline!)
-         3. Anti-armor destruction + Commander call-in/ability mastery + weapon recrew
-         4. Map control, tech progression, base protection & MoE router diversity */
-    float win_term = (res.winner == s) ? (15.0f + 4.0f * (1.0f - st.sim_sec / ((float)SIM_MAX_TICKS * SIM_DT))) : -12.0f;
-    float vp_margin = (pl->vp - en->vp) / 32.0f;
+    /* v5.8 Balanced High-Fidelity RTS Combined-Arms Fitness:
+         1. Dominant terminal victory (+24 vs -14) so winning is ALWAYS king
+         2. Moderate VP margin/lead (prevents T0 VP-suicide from drowning out Fuel & Tech during Expert losses!)
+         3. Strong Fuel supply + Fuel denial + T2->T3->T4 + T-34/76 & T-34/85 (or P4/Panther/Tiger) armor mastery
+         4. Squad preservation (retreat/reinforce discipline) + anti-armor destruction + MoE router diversity */
+    float win_term = (res.winner == s) ? (24.0f + 3.0f * (1.0f - st.sim_sec / ((float)SIM_MAX_TICKS * SIM_DT))) : -14.0f;
+    float vp_margin = (pl->vp - en->vp) / 70.0f;
     if (pl->bldg_hp[0] <= 0.0f) vp_margin = fminf(vp_margin, -6.0f); /* HQ annihilation negates any VP lead mirage! */
-    float vp_time = coh2_clampf(pl->vp_lead_integral / 85.0f, -7.0f, 7.0f);
-    float combat = coh2_clampf((pl->dmg_dealt - pl->dmg_taken) / 2500.0f
-                 + 0.35f * (float)pl->squads_killed - 0.55f * (float)pl->squads_lost
-                 + 1.60f * (float)pl->vehicles_killed - 0.50f * (float)pl->vehicles_lost, -6.0f, 6.0f);
-    float pres_bonus = 0.04f * fminf(10.0f, (float)pl->retreats_done)
-                     + 0.03f * fminf(20.0f, (float)pl->reinforces_done)
-                     + 0.30f * fminf(4.0f, (float)pl->cmd_callins_done)
+    float vp_time = coh2_clampf(pl->vp_lead_integral / 180.0f, -3.5f, 3.5f);
+    float combat = coh2_clampf((pl->dmg_dealt - pl->dmg_taken) / 2200.0f
+                 + 0.40f * (float)pl->squads_killed - 0.65f * (float)pl->squads_lost
+                 + 1.80f * (float)pl->vehicles_killed - 0.55f * (float)pl->vehicles_lost, -7.0f, 8.0f);
+    float pres_bonus = 0.06f * fminf(15.0f, (float)pl->retreats_done)
+                     + 0.04f * fminf(25.0f, (float)pl->reinforces_done)
+                     + 0.35f * fminf(4.0f, (float)pl->cmd_callins_done)
                      + 0.35f * fminf(3.0f, (float)pl->recrews_done);
     float base_term = 0.60f * (float)pl->bldgs_killed - 0.90f * (float)pl->bldgs_lost
                     - 2.0f * (1.0f - pl->bldg_hp[0] / 3000.0f);
-    float map_ctrl = 0.08f * fminf(30.0f, (float)pl->pts_captured) + 1.15f * pl->tech_reached
-                   + (pl->bldg_built[4] ? 1.60f : 0.0f)
-                   + 3.20f * fminf(1.5f, pl->fuel_earned / 400.0f)
-                   + 0.35f * fminf(4.0f, (float)pl->tanks_built)
-                   + 1.45f * fminf(4.0f, (float)pl->med_tanks_built)
-                   - 0.50f * fminf(3.0f, (float)pl->su76_built)
-                   + (pl->global_upg_heal ? 0.55f : 0.0f)
-                   + (pl->global_upg_snare ? 0.40f : 0.0f);
+    float fuel_adv = coh2_clampf((pl->fuel_earned - en->fuel_earned * 0.55f) / 350.0f, -1.0f, 1.5f);
+    float map_ctrl = 0.10f * fminf(30.0f, (float)pl->pts_captured)
+                   + 1.60f * pl->tech_reached
+                   + (pl->bldg_built[4] ? 2.50f : 0.0f)
+                   + 6.50f * fminf(1.5f, pl->fuel_earned / 350.0f)
+                   + 2.50f * fuel_adv
+                   + 0.40f * fminf(4.0f, (float)pl->tanks_built)
+                   + 2.80f * fminf(4.0f, (float)pl->med_tanks_built)
+                   - 0.80f * fminf(3.0f, (float)pl->su76_built)
+                   + (pl->global_upg_heal ? 0.65f : 0.0f)
+                   + (pl->global_upg_snare ? 0.50f : 0.0f);
     float spend_pen = (pl->mp > 700.0f) ? -fminf(2.5f, (pl->mp - 700.0f) / 400.0f) : 0.0f;
     if (pl->fuel > 115.0f) {
-      spend_pen -= fminf(3.5f, (pl->fuel - 115.0f) / 75.0f); /* never hoard fuel unspent; build T2->T3->T4 + real armor! */
+      spend_pen -= fminf(4.0f, (pl->fuel - 115.0f) / 70.0f); /* convert fuel into T2->T3->T4 + T-34/76, T-34/85, P4, Panther! */
     }
     float moe_bonus = (pl->ctrl_type == CTRL_LNN_MOE) ? (1.2f * res.moe_balance[s]) : 0.0f;
     res.fitness[s] = win_term + vp_margin + vp_time + combat + pres_bonus + base_term + map_ctrl + spend_pen + moe_bonus;

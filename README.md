@@ -49,11 +49,12 @@ pytest -q coh2_sim_lab\test_lab.py
 
 ## Current Milestones
 
-### Headless Simulation Lab (v5.5, 40-game eval per tier)
-- **Soviet LNN-MoE (`gen=405`)**: Easy `100%` | Standard `100%` | Hard `90.0%` (`100.0% @1.5s-LIVE`, `VK=3.2`) | Expert `27.5%–35.0%` (`VK=2.7–3.5`)
-- **Ostheer LNN-MoE (`gen=85`)**: Easy `100%` | Standard `100%` | Hard `92.5%` (`VP +401`, `Upg=100%`) | Expert `30.0%` (ADC ramp `90%`)
+### Headless Simulation Lab (v5.8 Real-CoH2 Burst Physics + Block-ES, 40-game eval per tier)
+- **Simulator Fidelity (v5.8)**: Fixed real-CoH2 `AttribArchive` range-dependent `burst.duration_multiplier` / `rate_of_fire_multiplier` / `fire_aim_time` extraction (balancing AI-vs-AI Expert parity to `55% vs 45%`), added uniform 5-map ES sampling, full-dimension adaptive Expert ADC, Macro/Micro Coordinate-Block ES, 1:1 VP-vs-Fuel de-congestion, and T-34/76 & T-34/85 vs casemate SU-76 armor tuning.
+- **Soviet LNN-MoE (`gen=750`, T-34/76 & T-34/85 tuned)**: Easy `100.0%` (`MT=0.7, T=3.8, F=428`) | Standard `100.0%` (`MT=0.8, T=3.7, F=438, VK=2.1`) | Hard `90.0%` (**`95.0% @1.5s-LIVE`**, `VP+356`, `MT=0.6, T=3.6, F=388, VK=2.5`) | Expert `27.5% @1.5s-LIVE` (`35.0%` peak, `VP-152, F=211, VK=2.1–2.5, MT=0.1`)
+- **Ostheer LNN-MoE (`gen=615`, real-CoH2 v5.8 physics)**: Easy `100.0%` (`VP+499`) | Standard `100.0%` (`VP+497`) | Hard `85.0%` (`87.5%` unseen verify, `VP+379, VK=1.2, F=218`) | Expert `10.0%` (`20.0%` peak, `VP-163, VK=1.1, F=170`)
 
 ### Verified Real `RelicCoH2.exe` Live Skirmish Matches
 - **Soviet vs Built-in Easy AI (`enum 0`)**: **WIN `496–0`**
 - **Soviet vs Built-in Standard AI (`enum 1`)**: **WIN `484–0`**
-- **Soviet vs Built-in Hard AI (`enum 2`)**: v3 `gen=275` reached `99.8%` ACK at `0.888 gs/obs` (`4` vehicles killed, loss); v5.5+ T-34/76 & T-34/85 armor-tuned models queued for upcoming live Hard → Expert certification.
+- **Soviet vs Built-in Hard AI (`enum 2`)**: Earlier v3 `gen=275` reached `99.8%` ACK at `0.888 gs/obs` (`4` vehicles killed, loss); v5.8 T-34/76 & T-34/85 Soviet model (`95.0% @1.5s-LIVE` Hard in lab) is ready for upcoming live Hard → Expert certification.

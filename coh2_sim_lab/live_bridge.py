@@ -478,23 +478,6 @@ class LivePlayerViewAdapter:
             out_m = self.model.macro(xm, dt_m)
             self.ctx = np.tanh(out_m[25:30])
 
-            # Emit Reinforce ONLY for squads actually missing models near HQ (never spam full squads!)
-            if out_m[19] > -0.25 and mp >= 45.0:
-                reinf_sent = 0
-                for sq in own_squads:
-                    sp = sq["spec"]
-                    missing_model = sq["members"] < max(1.0, float(sp["n_models"])) - 0.1
-                    if (not sp["is_vehicle"] and not sq["retreating"] and missing_model
-                            and math.hypot(sq["x"] - hqx, sq["z"] - hqz) < 48.0):
-                        if reinf_sent < 3 and tick - self.last_reinforce_tick.get(sq["id"], -999) >= 48:
-                            self.last_reinforce_tick[sq["id"]] = tick
-                            decisions.append(dict(
-                                opcode=44, actor_id=sq["id"], target_kind="none",
-                                argument_symbol=None, target_id=None, position=None,
-                                queued=False, count=1,
-                            ))
-                            reinf_sent += 1
-
             # Authentic Soviet HQ & Squad Upgrades driven by trained out_m[21] (matches coh2_sim_core.h!)
             if observer_row is not None and self.faction == "soviet" and float(out_m[21]) > 0.20:
                 if (0 in own_bldgs and not self.hq_heal_ordered and game_sec > 90.0
@@ -535,7 +518,7 @@ class LivePlayerViewAdapter:
             best_sc = -1e9
             best_cmd = None
             best_affordable = False
-            save_fuel = (float(out_m[20]) > 0.65) and (fuel < 150.0) and (mp < 480.0)
+            save_fuel = (float(out_m[20]) > 0.55) and (fuel < 150.0) and (mp < 480.0)
             tech_shift = 3.0 * math.tanh(float(out_m[23]))
             armor_shift = (2.5 * math.tanh(float(out_m[24]))) if seen_armor > 0.1 else 0.0
             tech_proposals = list(tech_dom.get("proposals", [])) if tech_dom else []
@@ -572,7 +555,7 @@ class LivePlayerViewAdapter:
                 afford = (mp >= need_mp and fuel >= need_fuel) and (prop is not None or observer_row is None)
                 saveable = (not afford and fuel >= need_fuel * 0.65 and mp < 560.0 and need_mp <= 520.0)
                 if afford or saveable:
-                    sc = float(out_m[tier - 1]) + 0.4 + tech_shift
+                    sc = float(out_m[tier - 1]) + 0.4 + tech_shift + (0.8 if fuel >= need_fuel * 1.15 else 0.0)
                     if afford:
                         if prop is not None:
                             px, pz = float(prop["position"][0]), float(prop["position"][1])
@@ -686,6 +669,24 @@ class LivePlayerViewAdapter:
                     b_ticks = int(max(12.0, float(u_spec.get("build_sec", 25.0))) * 8.0)
                     self.pending_prod.append((tick + b_ticks, int(cmd_dict["actor_id"]), int(u_spec["role"])))
                 decisions.append(cmd_dict)
+
+            # Emit Reinforce AFTER affordable primary build/produce (1:1 with coh2_sim_core.h!):
+            if out_m[19] > -0.25 and mp >= 45.0:
+                reinf_sent = 0
+                for sq in own_squads:
+                    sp = sq["spec"]
+                    max_m = max(1.0, float(sp["n_models"]))
+                    missing_model = sq["members"] < max_m - 0.1
+                    if (not sp["is_vehicle"] and not sq["retreating"] and missing_model
+                            and math.hypot(sq["x"] - hqx, sq["z"] - hqz) < 48.0):
+                        if reinf_sent < 3 and tick - self.last_reinforce_tick.get(sq["id"], -999) >= 48:
+                            self.last_reinforce_tick[sq["id"]] = tick
+                            decisions.append(dict(
+                                opcode=44, actor_id=sq["id"], target_kind="none",
+                                argument_symbol=None, target_id=None, position=None,
+                                queued=False, count=1,
+                            ))
+                            reinf_sent += 1
 
         # --- 2. Micro Squad LNN-MoE (rate-limited per squad, up to 3 orders/tick) ---
         ax_dx, ax_dz = ehqx - hqx, ehqz - hqz
@@ -814,6 +815,13 @@ class LivePlayerViewAdapter:
                 logits[0:4] -= 2.0
             if vp_unowned_m == 0:
                 logits[ORD_CAP_VP] -= 3.5
+            # 1:1 with coh2_sim_core.h: prevent 6-squad 0-Fuel VP blobs so 1-2 squads secure the Fuel supply chain!
+            if (not sp["is_team_weapon"]) and sp["cap_rate"] > 0.01 and non_vp_unowned_m > 0:
+                if allies_vp >= 2 and allies_fuel == 0:
+                    logits[ORD_CAP_VP] -= 2.5
+                    logits[ORD_CAP_FUEL] += 1.8
+                elif allies_vp >= 3:
+                    logits[ORD_CAP_VP] -= 1.2 * float(allies_vp - 2)
             if non_vp_unowned_m == 0:
                 logits[ORD_CAP_FUEL] -= 2.0
                 logits[ORD_CAP_TERRITORY] -= 2.0

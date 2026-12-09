@@ -137,29 +137,38 @@ def compute_weapon_stats(w_rules: dict) -> dict:
     rel_freq = 0.5 * (_f(wb, "reload", "frequency", "min", default=6.0) + _f(wb, "reload", "frequency", "max", default=6.0))
     wind_up = _f(wb, "fire", "wind_up", default=0.0)
     wind_down = _f(wb, "fire", "wind_down", default=0.0)
+    aim_base = 0.5 * (_f(wb, "aim", "fire_aim_time", "min", default=0.0) + _f(wb, "aim", "fire_aim_time", "max", default=0.0))
+    aim_n = aim_base * _f(wb, "aim", "aim_time_multiplier", "near", default=1.0)
+    aim_f = aim_base * _f(wb, "aim", "aim_time_multiplier", "far", default=1.0)
 
     can_burst = int(_f(wb, "burst", "can_burst", default=0))
     if can_burst:
         b_dur = 0.5 * (_f(wb, "burst", "duration", "min", default=1.0) + _f(wb, "burst", "duration", "max", default=1.0))
         b_rof = 0.5 * (_f(wb, "burst", "rate_of_fire", "min", default=6.0) + _f(wb, "burst", "rate_of_fire", "max", default=6.0))
-        shots_per_cycle = max(1.0, b_dur * b_rof)
-        cycle_near = max(0.35, b_dur + wind_up + wind_down + cd_n + rel_dur / max(1.0, rel_freq + 1.0))
-        cycle_far = max(0.35, b_dur + wind_up + wind_down + cd_f + rel_dur / max(1.0, rel_freq + 1.0))
+        b_dur_n = b_dur * _f(wb, "burst", "duration_multiplier", "near", default=1.0)
+        b_dur_f = b_dur * _f(wb, "burst", "duration_multiplier", "far", default=1.0)
+        b_rof_n = b_rof * _f(wb, "burst", "rate_of_fire_multiplier", "near", default=1.0)
+        b_rof_f = b_rof * _f(wb, "burst", "rate_of_fire_multiplier", "far", default=1.0)
+        shots_near = max(1.0, b_dur_n * b_rof_n)
+        shots_far = max(1.0, b_dur_f * b_rof_f)
+        cycle_near = max(0.35, b_dur_n + aim_n + wind_up + wind_down + cd_n + rel_dur / max(1.0, rel_freq + 1.0))
+        cycle_far = max(0.35, b_dur_f + aim_f + wind_up + wind_down + cd_f + rel_dur / max(1.0, rel_freq + 1.0))
     else:
-        shots_per_cycle = 1.0
-        cycle_near = max(0.35, wind_up + wind_down + cd_n + (rel_dur / max(1.0, rel_freq + 1.0) if rel_freq > 0 else rel_dur))
-        cycle_far = max(0.35, wind_up + wind_down + cd_f + (rel_dur / max(1.0, rel_freq + 1.0) if rel_freq > 0 else rel_dur))
+        shots_near = 1.0
+        shots_far = 1.0
+        cycle_near = max(0.35, aim_n + wind_up + wind_down + cd_n + (rel_dur / max(1.0, rel_freq + 1.0) if rel_freq > 0 else rel_dur))
+        cycle_far = max(0.35, aim_f + wind_up + wind_down + cd_f + (rel_dur / max(1.0, rel_freq + 1.0) if rel_freq > 0 else rel_dur))
 
     # Effective single-weapon raw DPS (before target_size & cover multipliers)
-    dps_near = (shots_per_cycle * dmg * min(1.0, acc_n)) / cycle_near
-    dps_far = (shots_per_cycle * dmg * min(1.0, acc_f)) / cycle_far
+    dps_near = (shots_near * dmg * min(1.0, acc_n)) / cycle_near
+    dps_far = (shots_far * dmg * min(1.0, acc_f)) / cycle_far
     # Anti-tank / cannon weapons have low small-target acc (e.g. 0.05) against infantry because CoH2 multiplies by target_size (vehicles have target_size=15..26!)
     # So track raw damage/shot, cycle_time, acc_near/far, and AoE splash radius!
     aoe_rad = _f(wb, "area_effect", "area_info", "outer_radius", default=0.0)
     if aoe_rad == 0.0:
         aoe_rad = _f(wb, "area_effect", "distance", "far", default=0.0)
     supp = _f(wb, "suppression", "amount", default=0.0)
-    supp_dps = (shots_per_cycle * supp) / max(0.4, cycle_near) if supp > 0 else 0.0
+    supp_dps = (shots_far * supp) / max(0.4, cycle_far) if supp > 0 else 0.0
     setup_t = _f(wb, "setup", "duration", default=0.0)
     arc_deg = _f(wb, "tracking", "normal", "max_right", default=180.0)
 
@@ -168,7 +177,7 @@ def compute_weapon_stats(w_rules: dict) -> dict:
         acc_near=acc_n, acc_far=acc_f,
         pen_near=pen_n, pen_far=pen_f,
         cycle_near=cycle_near, cycle_far=cycle_far,
-        shots_cycle=shots_per_cycle,
+        shots_cycle=shots_near, shots_cycle_far=shots_far,
         dps_near=dps_near, dps_far=dps_far,
         aoe_rad=aoe_rad, supp_dps=supp_dps,
         setup_sec=setup_t, arc_deg=arc_deg,
@@ -292,9 +301,9 @@ def main() -> None:
         # Resolve main weapon from gun_ebp (for team weapons) or primary_ebp
         weapon_owner = gun_ebp_rules if gun_ebp_rules is not None else primary_ebp_rules
         wnames = _find_weapon_names(weapon_owner)
-        # Special case: SdKfz 222 comes with its 20mm KwK38 autocannon in CoH2 MP
+        # Special case: SdKfz 222 comes with its 20mm KwK38 autocannon + stock coaxial MG34 in CoH2 MP
         if name == "GER_222":
-            wnames = ["sdkfz_222_kwk38_20mm__mp"] + wnames
+            wnames = ["sdkfz_222_kwk38_20mm__mp", "scout_car_mg34_coaxial_generic_mp"] + [w for w in wnames if "coaxial" not in w.lower()]
         # Pick primary combat weapon (for vehicles, prefer highest penetration/damage main gun over coax MG)
         candidates = []
         for wn in wnames:
@@ -314,7 +323,7 @@ def main() -> None:
             chosen_w = None
             wstats = dict(
                 dmg=10.0, range_max=35.0, range_min=0.0, acc_near=0.6, acc_far=0.35,
-                pen_near=1.0, pen_far=1.0, cycle_near=2.0, cycle_far=2.5, shots_cycle=1.0,
+                pen_near=1.0, pen_far=1.0, cycle_near=2.0, cycle_far=2.5, shots_cycle=1.0, shots_cycle_far=1.0,
                 dps_near=3.0, dps_far=1.5, aoe_rad=0.0, supp_dps=0.0, setup_sec=0.0, arc_deg=180.0
             )
 
@@ -349,8 +358,11 @@ def main() -> None:
         coax_dps = 0.0
         if is_vehicle and len(candidates) >= 2:
             for _, wn, ws in candidates[1:]:
-                if any(k in wn.lower() for k in ("coax", "hull", "mg", "dt_", "mg34", "mg42")):
-                    coax_dps += ws["dps_near"]
+                wlow = wn.lower()
+                if "pintle" in wlow or "top" in wlow:
+                    continue  # Pintle MG is a 50-Muni upgrade, NOT stock vehicle coax!
+                if any(k in wlow for k in ("coax", "hull", "mg", "dt_", "mg34", "mg42")):
+                    coax_dps += 0.5 * (ws["dps_near"] + ws["dps_far"])
 
         # Authentic CoH2 Guards Riflemen: 2x PTRS-41 AT rifles + 4x Mosin (effective vs light vehicles/flanked tanks!)
         if name == "SOV_GUARDS":
@@ -401,6 +413,7 @@ def main() -> None:
             cycle_near=round(wstats["cycle_near"], 3),
             cycle_far=round(wstats["cycle_far"], 3),
             shots_cycle=round(wstats["shots_cycle"], 2),
+            shots_cycle_far=round(wstats["shots_cycle_far"], 2),
             aoe_rad=round(wstats["aoe_rad"], 2),
             supp_dps=round(wstats["supp_dps"], 4),
             setup_sec=round(wstats["setup_sec"], 2),
@@ -527,7 +540,7 @@ def main() -> None:
         "  float hp_model, armor_front, armor_rear, target_size;",
         "  float speed, sight, cap_rate, reinf_mp, reinf_sec;",
         "  float dmg, range_max, range_min, acc_near, acc_far;",
-        "  float pen_near, pen_far, cycle_near, cycle_far, shots_cycle;",
+        "  float pen_near, pen_far, cycle_near, cycle_far, shots_cycle, shots_cycle_far;",
         "  float aoe_rad, supp_dps, setup_sec, arc_deg, coax_dps;",
         "} Coh2UnitSpec;",
         "",
@@ -563,7 +576,7 @@ def main() -> None:
                 f'{u["hp_model"]:.1f}f, {u["armor_front"]:.1f}f, {u["armor_rear"]:.1f}f, {u["target_size"]:.2f}f, '
                 f'{u["speed"]:.2f}f, {u["sight"]:.1f}f, {u["cap_rate"]:.2f}f, {u["reinf_mp"]:.1f}f, {u["reinf_sec"]:.1f}f, '
                 f'{u["dmg"]:.2f}f, {u["range_max"]:.1f}f, {u["range_min"]:.1f}f, {u["acc_near"]:.4f}f, {u["acc_far"]:.4f}f, '
-                f'{u["pen_near"]:.1f}f, {u["pen_far"]:.1f}f, {u["cycle_near"]:.3f}f, {u["cycle_far"]:.3f}f, {u["shots_cycle"]:.2f}f, '
+                f'{u["pen_near"]:.1f}f, {u["pen_far"]:.1f}f, {u["cycle_near"]:.3f}f, {u["cycle_far"]:.3f}f, {u["shots_cycle"]:.2f}f, {u["shots_cycle_far"]:.2f}f, '
                 f'{u["aoe_rad"]:.2f}f, {u["supp_dps"]:.4f}f, {u["setup_sec"]:.2f}f, {u["arc_deg"]:.1f}f, {u["coax_dps"]:.2f}f}},'
             )
         h_lines.append("  },")
