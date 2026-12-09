@@ -1,0 +1,90 @@
+-- SOURCE ONLY. Explicit installation in a future separately owned diagnostic
+-- instance is required. Loading this file neither installs a hook nor queries
+-- the engine. The host must prove instance/channel/source/role ownership.
+-- This callback transports diagnostic bytes; it NEVER proves availability.
+function PromoterProduction_InstallCostShapeCallbackCandidate_v2(options)
+    if type(options)~='table' or options.diagnostic_only~=true or
+        type(options.source_sha256)~='string' or string.len(options.source_sha256)~=64 or
+        string.find(options.source_sha256,'[^0-9a-f]') or
+        type(options.blueprints)~='table' or table.getn(options.blueprints)<1 or
+        table.getn(options.blueprints)>8 then error('cost_callback_options') end
+    if type(PromoterProduction_CostShapeProbe_v1)~='function' or
+        type(PromoterCapability_Execute)~='function' or
+        type(PromoterCapability_ObserverAux)~='function' or
+        PromoterProduction_CostShapeCallbackCandidateInstalled_v2 then
+        error('cost_callback_original_functions')
+    end
+    local blueprints={}
+    local seen={}
+    for _,bp in ipairs(options.blueprints) do
+        if type(bp)~='string' or string.len(bp)<1 or string.len(bp)>128 or
+            string.find(bp,'[^a-z0-9_]') or seen[bp] then error('cost_callback_blueprints') end
+        seen[bp]=true;table.insert(blueprints,bp)
+    end
+    local source=options.source_sha256
+    local baseExecute=PromoterCapability_Execute
+    local baseAux=PromoterCapability_ObserverAux
+    local probe=PromoterProduction_CostShapeProbe_v1
+    local scope=nil
+    local execute,aux
+    local function positive(n)
+        return type(n)=='number' and n==n and n>0 and n<math.huge and n==math.floor(n)
+    end
+    aux=function(player)
+        if scope==nil then error('cost_callback_request_scope_missing') end
+        if scope.owner~=1003 or Player_GetID(player)~=scope.owner or
+            Player_GetRaceName(player)~='soviet' or Player_IsHuman(player)~=true or
+            AI_IsAIPlayer(player)~=false or AI_IsEnabled(player)~=false then
+            error('cost_callback_actual_OWN_role')
+        end
+        local function failure(message,kind,reason)
+            local text=string.sub(tostring(reason),1,512)
+            local hex=string.gsub(text,'.',function(c) return string.format('%02x',string.byte(c)) end)
+            return message..';production_cost_'..kind..'_error_hex='..hex
+        end
+        local baseOK,message=pcall(baseAux,player)
+        if not baseOK then return failure(';aux_available=0','base',message) end
+        if type(message)~='string' then error('cost_callback_base_aux_type') end
+        -- Never turn a rejected base OWN-resource sample into a successful one.
+        if not string.find(message,';aux_resource_available=1;',1,true) then return message end
+        local config=PROMOTER_CAPABILITY_SESSION_CONFIG
+        local probeOK,payload=pcall(probe,player,{owner=scope.owner,sequence=scope.sequence,
+            token=scope.token,source_sha256=source,blueprints=blueprints})
+        if not probeOK then return failure(message,'probe',payload) end
+        if type(config)~='table' or config.token~=scope.token or
+            type(payload)~='string' or string.len(payload)>65536 then
+            error('cost_callback_final_episode_or_payload')
+        end
+        local hex=string.gsub(payload,'.',function(c) return string.format('%02x',string.byte(c)) end)
+        local result=message..';production_cost_shape_schema=owned_production_cost_shape_probe_v1'..
+            ';production_cost_shape_hex='..hex
+        if string.len(result)>5*1024*1024 then error('cost_callback_ack_bound') end
+        return result
+    end
+    execute=function(fields)
+        if type(fields)~='table' or string.upper(tostring(fields[2] or ''))~='GET_VISIBILITY' then
+            return baseExecute(fields)
+        end
+        if scope~=nil then error('cost_callback_reentrancy') end
+        local config=PROMOTER_CAPABILITY_SESSION_CONFIG
+        if not positive(fields[1]) or fields[8]~=1003 or not positive(fields[8]) or
+            type(config)~='table' or type(config.token)~='string' or
+            string.len(config.token)<1 or string.len(config.token)>256 or
+            string.find(config.token,'[;|\r\n]') then error('cost_callback_request_binding') end
+        scope={sequence=fields[1],owner=fields[8],token=config.token}
+        local called,accepted,message=pcall(baseExecute,fields)
+        scope=nil
+        if not called then error(accepted) end
+        return accepted,message
+    end
+    PromoterCapability_Execute=execute
+    PromoterCapability_ObserverAux=aux
+    PromoterProduction_CostShapeCallbackCandidateInstalled_v2=true
+    return function()
+        if scope~=nil or PromoterCapability_Execute~=execute or
+            PromoterCapability_ObserverAux~=aux then error('cost_callback_restore_identity') end
+        PromoterCapability_Execute=baseExecute
+        PromoterCapability_ObserverAux=baseAux
+        PromoterProduction_CostShapeCallbackCandidateInstalled_v2=nil
+    end
+end

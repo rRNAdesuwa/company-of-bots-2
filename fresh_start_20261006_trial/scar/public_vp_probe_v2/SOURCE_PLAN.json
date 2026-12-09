@@ -1,0 +1,57 @@
+{
+  "schema": "controlled_public_vp_probe_source_v2",
+  "status": "SOURCE_WITH_4_PURE_MOCK_TESTS_NOT_DEPLOYED",
+  "change": [
+    "public_vp call and getter identity use VPTicker_GetTeamTickers(raw Player_GetTeam)",
+    "no integer remapping; no World_GetTeamVictoryTicker fallback"
+  ],
+  "public_vp_schema": "controlled_player_information_v1 unchanged",
+  "runtime_collection_started": false,
+  "model_or_checkpoint_changed": false,
+  "original_sources_unchanged": true,
+  "old_three_game_source": {
+    "extension_path": "E:\\work\\Programming\\Promoter_Game_training\\fresh_start_20261006_trial\\scar\\promoter_trial_observer_extension.scar",
+    "sha256": "e8aedaef4ff5d696fb19f3a2dbb25721e1c9eb32e8a917ce103d3e81ebd00424"
+  },
+  "official_semantics": {
+    "path": "F:\\Programs\\Promoter_Game_training\\coh2training\\fresh_start_20261004\\unpacked\\Data\\scar\\prototype\\vptickerwin-annihilate_functions.scar",
+    "sha256": "143c42560a0974c03d78ed2858ff75ae9ed7dedd5c67ddbd6cf2ca5cf155ce89",
+    "initialization_lines": [
+      141,
+      147
+    ],
+    "getter_lines": [
+      379,
+      383
+    ],
+    "player_wrapper_lines": [
+      389,
+      391
+    ]
+  },
+  "existing_status_evidence": {
+    "path": "F:/Programs/Promoter_Game_training/coh2training/fresh_start_20261006_trial/evaluation/match_01/attempt_1791223856415785600/REPORT.json",
+    "sha256": "eac043b9d6c28d3a4e39b70ac690ff4ba4b884dd7c00f18121683c3a36e834a7",
+    "bootstrap_tick_array": [
+      500,
+      500,
+      null,
+      null
+    ]
+  },
+  "tests": {
+    "count": 4,
+    "tool_chunk": "9152e8",
+    "tool_exit_code": 0,
+    "body_seconds": 0.018,
+    "type": "synthetic Lua5.1 only",
+    "native_game_queries": 0,
+    "Torch_Numpy_imports": 0
+  },
+  "limitations": [
+    "World_GetTeamVictoryTicker engine index unknown; not guessed",
+    "No runtime loading/effect/actual native speed proved",
+    "Encoder does not consume player_information; no training effect follows",
+    "Old raw resource/frame/REPORT values remain untouched"
+  ]
+}

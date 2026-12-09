@@ -1,0 +1,20 @@
+--- E:\work\Programming\Promoter_Game_training\fresh_start_20261006_trial\scar\promoter_trial_observer_extension.scar
++++ E:\work\Programming\Promoter_Game_training\fresh_start_20261006_trial\scar\public_vp_probe_v2\promoter_trial_observer_extension.scar
+@@ -75,7 +75,7 @@
+         if teamOK and PromoterTargets_Finite(team) and team == math.floor(team) and team >= 0 then
+             if not teams[team] then
+                 teams[team]=true
+-                local ok,value=pcall(World_GetTeamVictoryTicker,team)
++                local ok,value=pcall(VPTicker_GetTeamTickers,team)
+                 local valid=ok and PromoterTargets_Finite(value) and value >= 0 and value == math.floor(value)
+                 if not valid then available=false end
+                 table.insert(teamRows,'{"team_id":'..tostring(team)..',"available":'..
+@@ -88,7 +88,7 @@
+         ownTeam == math.floor(ownTeam) and ownTeam >= 0
+     local json='{"schema":"controlled_player_information_v1","player_id":'..tostring(ownerID)..
+         ',"game_time":'..tostring(gameTime)..',"domains":{"public_vp":{"available":'..
+-        tostring(available and table.getn(teamRows)>0)..',"getter":"World_GetTeamVictoryTicker",'..
++        tostring(available and table.getn(teamRows)>0)..',"getter":"VPTicker_GetTeamTickers",'..
+         '"own_team_available":'..tostring(ownTeamValid)..',"own_team_id":'..
+         (ownTeamValid and tostring(ownTeam) or 'null')..',"teams":['..table.concat(teamRows,',')..
+         ']},"extended_information":{"available":false,"reason":"minimal_trial_scope"}}}'

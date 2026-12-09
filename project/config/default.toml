@@ -1,0 +1,46 @@
+[environment]
+name = "Promoter_COH2"
+mode = "mock"
+grid_size = 64
+scalar_size = 16
+max_steps = 300
+state_hz = 10
+
+[game]
+executable = "../game/RelicCoH2.exe"
+arguments = ["-dev", "-window", "-nomovies"]
+width = 640
+height = 480
+sim_rate = 8
+
+[bridge]
+host = "127.0.0.1"
+port = 8765
+state_file = "runtime/state/state.jsonl"
+command_file = "runtime/commands/command.json"
+allowed_actions = ["noop", "move", "attack", "attack_move", "capture", "retreat", "build", "ability"]
+
+[reward]
+win = 10.0
+loss = -10.0
+capture = 0.35
+manpower_delta = 0.0002
+munitions_delta = 0.001
+fuel_delta = 0.002
+damage_dealt = 0.002
+unit_lost = -0.15
+invalid_action = -0.25
+step_penalty = -0.001
+
+[training]
+seed = 42
+episodes = 20
+learning_rate = 0.0003
+checkpoint_every = 10
+extra_parameters = {}
+
+[league]
+builtin_ai = 0.45
+historical_checkpoints = 0.30
+main_policy = 0.15
+exploiter = 0.10

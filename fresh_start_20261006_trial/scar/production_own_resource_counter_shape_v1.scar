@@ -1,0 +1,94 @@
+-- SOURCE_ONLY, unhooked private diagnostic. Loading performs no game query.
+-- Stats_ResSpent / Stats_ResGathered return opaque ResourceAmount values.
+-- Raw shapes establish neither a resource layout nor a command-specific debit.
+local function finite(n)
+    return type(n)=='number' and n==n and n>-math.huge and n<math.huge
+end
+local function quote(s)
+    if type(s)~='string' or string.len(s)>512 then error('counter_shape_string_bound') end
+    return '"'..string.gsub(s,'[%z\1-\31\\"]',function(c)
+        return string.format('\\u%04x',string.byte(c))
+    end)..'"'
+end
+local function primitive(v)
+    local kind=type(v)
+    if kind=='number' then
+        if not finite(v) then error('counter_shape_nonfinite') end
+        return tostring(v)
+    end
+    if kind=='boolean' then return tostring(v) end
+    if kind=='string' then return quote(v) end
+    return 'null'
+end
+local function shape(v)
+    local fields={}
+    if type(v)=='table' then
+        local count=0
+        -- pairs traverses raw table fields in the game Lua 5.1 runtime. No
+        -- userdata property, guessed resource key, or nested object is indexed.
+        for key,value in pairs(v) do
+            count=count+1
+            if count>32 then error('counter_shape_field_bound') end
+            local kt=type(key)
+            if kt~='number' and kt~='string' and kt~='boolean' then
+                error('counter_shape_key_type')
+            end
+            table.insert(fields,'{"key_type":'..quote(kt)..',"key":'..primitive(key)..
+                ',"value_type":'..quote(type(value))..',"value":'..primitive(value)..
+                ',"opaque_value":'..tostring(type(value)~='number' and type(value)~='string' and type(value)~='boolean')..'}')
+        end
+        table.sort(fields)
+    end
+    return '{"return_type":'..quote(type(v))..',"fields":['..table.concat(fields,',')..
+        '],"component_semantics":"UNKNOWN","opaque_return":'..tostring(type(v)~='table')..'}'
+end
+function PromoterProduction_OwnResourceCounterShape_v1(player,request)
+    if type(request)~='table' or request.diagnostic_only~=true or request.owner~=1003 or
+        not finite(request.sequence) or request.sequence<1 or request.sequence>2147483647 or
+        request.sequence~=math.floor(request.sequence) or
+        type(request.source_sha256)~='string' or string.len(request.source_sha256)~=64 or
+        string.find(request.source_sha256,'[^0-9a-f]') or
+        type(request.token)~='string' or string.len(request.token)<1 or string.len(request.token)>256 or
+        string.find(request.token,'[;|\r\n]') then error('counter_shape_request') end
+    local original=PROMOTER_CAPABILITY_SESSION_CONFIG
+    local function guard()
+        local config=PROMOTER_CAPABILITY_SESSION_CONFIG
+        if type(config)~='table' or config~=original or config.token~=request.token or
+            config.trial_resource_owner_mode~='trial_model_controlled' or config.read_only_observer~=false or
+            Player_GetID(player)~=1003 or Player_GetRaceName(player)~='soviet' or
+            Player_IsHuman(player)~=true or AI_IsAIPlayer(player)~=false or AI_IsEnabled(player)~=false then
+            error('counter_shape_episode_or_role')
+        end
+    end
+    local function clock()
+        local value=World_GetGameTime()
+        if not finite(value) or value<0 then error('counter_shape_clock') end
+        return value
+    end
+    local function sample(name,getter)
+        guard()
+        local before=clock()
+        local ok,value=pcall(getter,player)
+        local after=clock()
+        guard()
+        if after<before then error('counter_shape_clock_regression') end
+        local result='{"getter":'..quote(name)..',"getter_ok":'..tostring(ok)..
+            ',"clock_before":'..tostring(before)..',"clock_after":'..tostring(after)..
+            ',"sampling_is_atomic":false'
+        if ok then result=result..',"shape":'..shape(value)..',"error":null'
+        else result=result..',"shape":null,"error":'..quote(string.sub(tostring(value),1,256)) end
+        return result..'}',before,after
+    end
+    guard()
+    local spent,s0,s1=sample('Stats_ResSpent',Stats_ResSpent)
+    local gathered,g0,g1=sample('Stats_ResGathered',Stats_ResGathered)
+    guard()
+    if g0<s1 then error('counter_shape_sampling_order') end
+    local payload='{"schema":"owned_resource_counter_shape_v1","diagnostic_only":true,'..
+        '"owner":1003,"token":'..quote(request.token)..',"completed_sequence":'..tostring(request.sequence)..
+        ',"source_sha256":'..quote(request.source_sha256)..',"spent":'..spent..',"gathered":'..gathered..
+        ',"component_semantics":"UNKNOWN","command_specific_debit":"UNKNOWN",'..
+        '"refund_and_concurrent_spending_attribution":"UNKNOWN","native_capability_verified":false}'
+    if string.len(payload)>65536 then error('counter_shape_payload_bound') end
+    return payload
+end

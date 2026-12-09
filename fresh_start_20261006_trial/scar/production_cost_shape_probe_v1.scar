@@ -1,0 +1,109 @@
+-- Source-only, unhooked OWN-player diagnostic. Loading defines one function;
+-- it does not register callbacks, dispatch orders or query the running game.
+-- No ResourceAmount component layout is assumed. Output NEVER enables production.
+local function finite(n)
+    return type(n)=='number' and n==n and n>=0 and n<math.huge
+end
+local function quote(s)
+    if type(s)~='string' or string.len(s)>512 then error('production_probe_string_bound') end
+    return '"'..string.gsub(s,'[%z\1-\31\\"]',function(c)
+        return string.format('\\u%04x',string.byte(c))
+    end)..'"'
+end
+local function numeric(n)
+    if not finite(n) then error('production_probe_unknown_number') end
+    return tostring(n)
+end
+local function primitive(value)
+    local t=type(value)
+    if t=='number' and finite(value) then return numeric(value) end
+    if t=='boolean' then return tostring(value) end
+    if t=='string' then return quote(string.sub(value,1,256)) end
+    return 'null'
+end
+local function shape(value)
+    local rows={}
+    -- A userdata is deliberately not indexed using guessed resource fields or
+    -- guessed methods. Table fields are observations, not a cost interpretation.
+    if type(value)=='table' then
+        local count=0
+        for key,item in pairs(value) do
+            count=count+1
+            if count>32 then error('production_probe_cost_field_bound') end
+            local kt=type(key)
+            if kt~='number' and kt~='string' and kt~='boolean' then
+                error('production_probe_unknown_cost_key')
+            end
+            if kt=='number' and not finite(key) then error('production_probe_cost_key') end
+            table.insert(rows,'{"key_type":'..quote(kt)..',"key":'..primitive(key)..
+                ',"value_type":'..quote(type(item))..',"value":'..primitive(item)..'}')
+        end
+        table.sort(rows)
+    end
+    return '{"return_type":'..quote(type(value))..',"fields":['..table.concat(rows,',')..
+        '],"component_semantics":"UNKNOWN"}'
+end
+function PromoterProduction_CostShapeProbe_v1(player,request)
+    if type(request)~='table' or not finite(request.owner) or
+        request.owner<=0 or request.owner~=math.floor(request.owner) or
+        type(request.sequence)~='number' or request.sequence<1 or
+        request.sequence~=math.floor(request.sequence) or not finite(request.sequence) or
+        type(request.source_sha256)~='string' or string.len(request.source_sha256)~=64 or
+        string.find(request.source_sha256,'[^0-9a-f]') then
+        error('production_probe_request_binding')
+    end
+    local config=PROMOTER_CAPABILITY_SESSION_CONFIG
+    if type(config)~='table' or config.trial_resource_owner_mode~='trial_model_controlled' or
+        config.read_only_observer~=false or type(request.token)~='string' or
+        string.len(request.token)==0 or string.len(request.token)>256 or
+        request.token~=config.token or string.find(request.token,'[;|\r\n]') then
+        error('production_probe_episode_binding')
+    end
+    if Player_GetID(player)~=request.owner or Player_GetRaceName(player)~='soviet' or
+        AI_IsAIPlayer(player)~=false or AI_IsEnabled(player)~=false or
+        Player_IsHuman(player)~=true then error('production_probe_controlled_role') end
+    if type(request.blueprints)~='table' or table.getn(request.blueprints)<1 or
+        table.getn(request.blueprints)>8 then error('production_probe_blueprint_bound') end
+    local seen={}
+    for _,bp in ipairs(request.blueprints) do
+        if type(bp)~='string' or string.len(bp)==0 or string.len(bp)>128 or
+            string.find(bp,'[^a-z0-9_]') or seen[bp] then error('production_probe_blueprint_identity') end
+        seen[bp]=true
+    end
+    local clock=World_GetGameTime()
+    local resources='{"manpower":'..numeric(Player_GetResource(player,RT_Manpower))..
+        ',"munition":'..numeric(Player_GetResource(player,RT_Munition))..
+        ',"fuel":'..numeric(Player_GetResource(player,RT_Fuel))..'}'
+    local population='{"used":'..numeric(Player_GetCurrentPopulation(player,CT_Personnel))..
+        ',"cap":'..numeric(Player_GetMaxPopulation(player,CT_Personnel))..'}'
+    local items={}
+    for _,bp in ipairs(request.blueprints) do
+        local exists=SBP_Exists(bp)
+        if type(exists)~='boolean' then error('production_probe_blueprint_unknown') end
+        local row='{"blueprint":'..quote(bp)..',"exists":'..tostring(exists)
+        if exists then
+            local resolved=nil
+            local ok,cost=pcall(function()
+                local nativebp=BP_GetSquadBlueprint(bp)
+                resolved=BP_GetName(nativebp)
+                if resolved~=bp then error('production_probe_resolved_blueprint_mismatch') end
+                return Player_GetSquadBPCost(player,nativebp)
+            end)
+            row=row..',"resolved_blueprint":'..(type(resolved)=='string' and quote(resolved) or 'null')..
+                ',"cost_getter_ok":'..tostring(ok)
+            if ok then row=row..',"cost_shape":'..shape(cost)
+            else row=row..',"cost_shape":null,"diagnostic":'..quote(string.sub(tostring(cost),1,256)) end
+        else row=row..',"cost_getter_ok":false,"cost_shape":null' end
+        table.insert(items,row..',"production_available":false,"availability_semantics":"UNKNOWN"}')
+    end
+    if Player_GetID(player)~=request.owner or Player_GetRaceName(player)~='soviet' or
+        AI_IsAIPlayer(player)~=false or AI_IsEnabled(player)~=false or
+        Player_IsHuman(player)~=true then error('production_probe_final_role_binding') end
+    local payload='{"schema":"owned_production_cost_shape_probe_v1","diagnostic_only":true,'..
+        '"availability_proven":false,"owner":'..numeric(request.owner)..',"token":'..quote(request.token)..
+        ',"completed_sequence":'..numeric(request.sequence)..',"source_sha256":'..quote(request.source_sha256)..
+        ',"game_time":'..numeric(clock)..',"resources":'..resources..',"population":'..population..
+        ',"items":['..table.concat(items,',')..']}'
+    if string.len(payload)>65536 then error('production_probe_payload_bound') end
+    return payload
+end

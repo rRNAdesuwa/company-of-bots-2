@@ -1,0 +1,85 @@
+-- SOURCE_ONLY private OWN diagnostic callback. Loading installs nothing.
+-- Requires the future runner's complete source/role/OS/ACK authentication.
+-- A queue census is an interval observation, never availability or causation.
+function PromoterProduction_InstallOwnQueueCallback_v1(options)
+    if type(options)~='table' or options.diagnostic_only~=true or
+        type(options.source_sha256)~='string' or string.len(options.source_sha256)~=64 or
+        string.find(options.source_sha256,'[^0-9a-f]') or
+        type(PromoterProduction_OwnQueueCensus_v2)~='function' or
+        type(PromoterCapability_Execute)~='function' or
+        type(PromoterCapability_ObserverAux)~='function' or
+        PromoterProduction_OwnQueueCallbackInstalled_v1 then error('own_queue_callback_install') end
+    local source=options.source_sha256
+    local baseExecute=PromoterCapability_Execute
+    local baseAux=PromoterCapability_ObserverAux
+    local census=PromoterProduction_OwnQueueCensus_v2
+    local scope=nil
+    local execute,aux
+    local function positive(n)
+        return type(n)=='number' and n==n and n>0 and n<=2147483647 and n==math.floor(n)
+    end
+    aux=function(player)
+        if scope==nil then error('own_queue_callback_unscoped') end
+        if scope.owner~=1003 or Player_GetID(player)~=1003 or
+            Player_GetRaceName(player)~='soviet' or Player_IsHuman(player)~=true or
+            AI_IsAIPlayer(player)~=false or AI_IsEnabled(player)~=false then
+            error('own_queue_callback_foreign_role')
+        end
+        local function failure(message,reason)
+            local text=string.sub(tostring(reason),1,512)
+            local hex=string.gsub(text,'.',function(c) return string.format('%02x',string.byte(c)) end)
+            local result=message..';production_own_queue_error_hex='..hex
+            if string.len(result)>5*1024*1024 then error('own_queue_callback_ack_bound') end
+            return result
+        end
+        local baseOK,message=pcall(baseAux,player)
+        if not baseOK then return failure(';aux_available=0',message) end
+        if type(message)~='string' or string.len(message)>5*1024*1024 then
+            error('own_queue_callback_base_message_bound')
+        end
+        if not string.find(message,';aux_resource_available=1;',1,true) then return message end
+        local config=PROMOTER_CAPABILITY_SESSION_CONFIG
+        if type(config)~='table' or config.token~=scope.token then error('own_queue_callback_episode_before') end
+        local ok,payload=pcall(census,player,{owner=scope.owner,sequence=scope.sequence,
+            token=scope.token,source_sha256=source})
+        if not ok then return failure(message,payload) end
+        config=PROMOTER_CAPABILITY_SESSION_CONFIG
+        if type(config)~='table' or config.token~=scope.token or
+            type(payload)~='string' or string.len(payload)>262144 then
+            error('own_queue_callback_episode_or_payload_after')
+        end
+        local hex=string.gsub(payload,'.',function(c) return string.format('%02x',string.byte(c)) end)
+        local result=message..';production_own_queue_schema=owned_production_queue_census_v2'..
+            ';production_own_queue_hex='..hex
+        if string.len(result)>5*1024*1024 then error('own_queue_callback_ack_bound') end
+        return result
+    end
+    execute=function(fields)
+        if type(fields)~='table' or string.upper(tostring(fields[2]or''))~='GET_VISIBILITY' then
+            return baseExecute(fields)
+        end
+        if scope~=nil then error('own_queue_callback_reentrant') end
+        local config=PROMOTER_CAPABILITY_SESSION_CONFIG
+        if not positive(fields[1]) or fields[8]~=1003 or not positive(fields[8]) or
+            type(config)~='table' or config.trial_resource_owner_mode~='trial_model_controlled' or
+            config.read_only_observer~=false or type(config.token)~='string' or
+            string.len(config.token)<1 or string.len(config.token)>256 or
+            string.find(config.token,'[;|\r\n]') then error('own_queue_callback_request') end
+        scope={sequence=fields[1],owner=1003,token=config.token}
+        local called,accepted,message=pcall(baseExecute,fields)
+        scope=nil
+        if not called then error(accepted) end
+        return accepted,message
+    end
+    PromoterCapability_Execute=execute
+    PromoterCapability_ObserverAux=aux
+    PromoterProduction_OwnQueueCallbackInstalled_v1=true
+    return function()
+        if scope~=nil or PromoterCapability_Execute~=execute or PromoterCapability_ObserverAux~=aux then
+            error('own_queue_callback_restore_identity')
+        end
+        PromoterCapability_Execute=baseExecute
+        PromoterCapability_ObserverAux=baseAux
+        PromoterProduction_OwnQueueCallbackInstalled_v1=nil
+    end
+end

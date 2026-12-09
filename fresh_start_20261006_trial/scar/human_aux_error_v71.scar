@@ -1,0 +1,9 @@
+-- Preserve observer failures in the authenticated reply. No state changes.
+local priorObserverV71 = PromoterCapability_ObserverAux
+function PromoterCapability_ObserverAux(player)
+    local ok, result = pcall(priorObserverV71, player)
+    if ok then return result end
+    local diagnostic = string.sub(tostring(result), 1, 2048)
+    local hex = string.gsub(diagnostic, '.', function(c) return string.format('%02x', string.byte(c)) end)
+    return ';aux_available=0;aux_resource_available=0;aux_observer_error_hex=' .. hex
+end

@@ -1,0 +1,88 @@
+-- Ordinary local UI selection only. Load with the pinned static permission
+-- table emitted by human_normal_selection_api_v75.normal_selection_scar().
+-- Existing command channel, no orders, FOW changes or selectability mutation.
+local normalSelectBaseExecute = PromoterCapability_Execute
+local function normalSelectID(v)
+    return type(v)=='number' and v>0 and v==math.floor(v) and v<2147483648
+end
+local function normalSelectName(v)
+    if type(v)~='string' then return nil end
+    local s=string.lower(string.gsub(v,'\\','/'))
+    s=string.gsub(s,'%.rgd$','')
+    return string.match(s,'([^/]+)$')
+end
+local function normalSelectRun(fields, command)
+    if table.getn(fields)<13 or not normalSelectID(fields[8]) then
+        return false,'ordinary_selection_observer_required'
+    end
+    local config=PROMOTER_CAPABILITY_SESSION_CONFIG
+    if type(config)~='table' or type(config.token)~='string' or string.len(config.token)==0 then
+        return false,'ordinary_selection_session_missing'
+    end
+    if type(Game_GetLocalPlayer)~='function' then return false,'ordinary_selection_local_UI_missing' end
+    local player=Game_GetLocalPlayer()
+    if player==nil or Player_GetID(player)~=fields[8] or
+       (config.trial_model_player_id~=nil and config.trial_model_player_id~=fields[8]) then
+        return false,'ordinary_selection_local_UI_owner_mismatch'
+    end
+    if command=='UI_SELECTION_CAPABILITY_V75' then
+        if type(Misc_SelectEntity)~='function' or type(Misc_SelectSquad)~='function' or
+           type(Misc_ClearSelection)~='function' or
+           type(HUMAN_UI_SELECTABLE_ENTITIES_V75)~='table' then
+            return false,'ordinary_selection_API_unavailable'
+        end
+        return true,'ordinary_selection_API_v75_available'
+    end
+    if command=='UI_CLEAR_SELECTION_V75' then
+        if type(Misc_ClearSelection)~='function' then return false,'ordinary_selection_clear_unavailable' end
+        Misc_ClearSelection()
+        return true,'ordinary_selection_clear_dispatched_readback_required'
+    end
+    local wanted=tonumber(fields[4])
+    if not normalSelectID(wanted) then return false,'ordinary_selection_actor_required' end
+    local supplied=normalSelectName(fields[10])
+    if supplied==nil then return false,'ordinary_selection_blueprint_required' end
+    local entity=command=='UI_SELECT_ENTITY_V75'
+    local group=entity and Player_GetEntities(player) or Player_GetSquads(player)
+    local count=entity and EGroup_CountSpawned(group) or SGroup_CountSpawned(group)
+    if type(count)~='number' or count<0 or count>4096 then return false,'ordinary_selection_own_census_bound' end
+    local found=nil
+    for i=1,count do
+        local item=entity and EGroup_GetSpawnedEntityAt(group,i) or SGroup_GetSpawnedSquadAt(group,i)
+        local id=entity and Entity_GetGameID(item) or Squad_GetGameID(item)
+        if id==wanted then found=item;break end
+    end
+    if found==nil then return false,'ordinary_selection_actor_not_current_own' end
+    local blueprint=entity and Entity_GetBlueprint(found) or Squad_GetBlueprint(found)
+    local actual=normalSelectName(BP_GetName(blueprint))
+    if actual==nil or actual~=supplied then return false,'ordinary_selection_actor_blueprint_changed' end
+    if entity and (type(HUMAN_UI_SELECTABLE_ENTITIES_V75)~='table' or
+                   HUMAN_UI_SELECTABLE_ENTITIES_V75[actual]~=true) then
+        return false,'ordinary_selection_entity_not_static_selectable'
+    end
+    local fn=entity and Misc_SelectEntity or Misc_SelectSquad
+    if type(fn)~='function' then return false,'ordinary_selection_API_unavailable' end
+    -- Entity's normal ability author calls exactly one argument. Do not infer
+    -- a second argument from the separately proved Squad overload.
+    local additive=(tonumber(fields[9]) or 0)~=0
+    if entity then
+        if additive then return false,'ordinary_entity_additive_signature_unproved' end
+        if type(Misc_ClearSelection)~='function' then return false,'ordinary_selection_clear_unavailable' end
+        Misc_ClearSelection()
+        fn(found)
+    else
+        -- Squad author: true clears prior selection; false adds to it.
+        fn(found,not additive)
+    end
+    return true,'ordinary_selection_dispatched_readback_required'
+end
+function PromoterCapability_Execute(fields)
+    local command=type(fields)=='table' and string.upper(tostring(fields[2] or '')) or ''
+    if command~='UI_SELECTION_CAPABILITY_V75' and command~='UI_CLEAR_SELECTION_V75' and
+       command~='UI_SELECT_ENTITY_V75' and command~='UI_SELECT_SQUAD_V75' then
+        return normalSelectBaseExecute(fields)
+    end
+    local called,ok,message=pcall(normalSelectRun,fields,command)
+    if not called then return false,'ordinary_selection_API_error:'..tostring(ok) end
+    return ok,message
+end

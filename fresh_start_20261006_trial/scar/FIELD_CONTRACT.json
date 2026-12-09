@@ -1,0 +1,47 @@
+{
+  "schema": "controlled_soviet_resource_auxiliary_v5",
+  "producer": "controlled_soviet_resource_owner_v5",
+  "mode": "trial_model_controlled",
+  "owner": "actual Player_GetID(selected roster handle)==request observer==registered controlled owner",
+  "native_ai_enabled_required": false,
+  "role": "Soviet human OR AI-origin player; native AI disabled",
+  "token": "original exact episode-config token, independently checked against channel registered token",
+  "clock": {
+    "getter": "World_GetGameTime",
+    "units": "game_seconds",
+    "reads_per_callback": 1
+  },
+  "balances": {
+    "getter": "Player_GetResource",
+    "resources": [
+      "manpower",
+      "munition",
+      "fuel"
+    ],
+    "required": "finite nonnegative all3, exactowner nofallback"
+  },
+  "rates": {
+    "getter": "Player_GetResourceRate",
+    "units": "resource_per_game_second",
+    "semantics": "engine_Player_GetResourceRate_not_independently_upkeep_adjusted",
+    "required": "finite signed all3"
+  },
+  "population": "optional availability flag; absent fields notzero",
+  "information": {
+    "schema": "controlled_player_information_v1",
+    "envelope": [
+      "schema",
+      "player_id",
+      "game_time",
+      "domains"
+    ],
+    "wire": "UTF8 JSON hex",
+    "decoded_source_cap": 65536,
+    "public_vp": "actual raw roster Player_GetTeam → World_GetTeamVictoryTicker; unavailable null",
+    "extended": "unavailable minimal_trial_scope"
+  },
+  "runtime_loaded_sha_proved": false,
+  "all_information_complete": false,
+  "effect_proved": false,
+  "other_fields": "retained exact owner squad/motion and engine FOW filtered entity/squad IDs"
+}
