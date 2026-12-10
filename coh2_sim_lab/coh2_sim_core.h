@@ -333,6 +333,7 @@ typedef struct {
   /* FOW memory of recently seen enemy units (decays over time) */
   float seen_enemy_roles[10];
   float enemy_near_hq;
+  bool saving_big_mp;
 
   /* Match telemetry for shaped fitness & diagnostics */
   float dmg_dealt;
@@ -752,16 +753,18 @@ static int sim_find_best_point(const SimState *st, int side, float sx, float sz,
   int best = -1;
   float best_score = -1e9f;
   const SimPlayer *self_pl = &st->p[side];
-  /* Precompute HQ-connected target Fuel point for Supply-Chain ORD_CAP_FUEL! */
+  /* Precompute safest HQ-side target Fuel point for Supply-Chain ORD_CAP_FUEL! */
   int tgt_fuel = -1;
   float hqx_f = m->hq_x[self_pl->hq_side], hqz_f = m->hq_z[self_pl->hq_side];
+  float ehqx_f = m->hq_x[st->p[enemy].hq_side], ehqz_f = m->hq_z[st->p[enemy].hq_side];
   int hqn_f = m->hq_node[self_pl->hq_side];
   if (mode == ORD_CAP_FUEL) {
     float best_fd = 1e9f;
     for (int i = 0; i < m->n_pts; ++i) {
       if (m->pts[i].kind != PT_FUEL) continue;
       if (st->pt_owner[i] == side && st->pt_in_supply[side][i]) continue; /* already owned & supplied */
-      float fd = sim_dist(hqx_f, hqz_f, m->pts[i].x, m->pts[i].z);
+      float fd = sim_dist(hqx_f, hqz_f, m->pts[i].x, m->pts[i].z)
+               - 0.55f * sim_dist(ehqx_f, ehqz_f, m->pts[i].x, m->pts[i].z);
       if (fd < best_fd) { best_fd = fd; tgt_fuel = i; }
     }
   }
@@ -1073,12 +1076,22 @@ static void sim_model_macro_step(SimState *st, int side, float dt_macro) {
     } else if (!pl->global_upg_snare && pl->mp >= snar_mp && pl->fuel >= 15.0f && st->sim_sec > 150.0f) {
       pl->mp -= snar_mp; pl->fuel -= 15.0f; pl->global_upg_snare = true;
     } else if (pl->muni >= 60.0f) {
+      int eng_upg = 0;
+      for (int i = 0; i < SIM_MAX_SQUADS; ++i) {
+        if (pl->sq[i].alive && pl->sq[i].has_upgrade &&
+            COH2_UNITS[pl->faction][pl->sq[i].unit_idx].role == ROLE_ENG) eng_upg++;
+      }
       for (int i = 0; i < SIM_MAX_SQUADS; ++i) {
         SimSquad *s = &pl->sq[i];
         if (!s->alive || s->has_upgrade) continue;
         int role = COH2_UNITS[pl->faction][s->unit_idx].role;
-        if (role == ROLE_ENG || (role == ROLE_INF && (pl->faction == COH2_FAC_GERMAN || pl->bldg_built[4]))) {
-          pl->muni -= (pl->faction == COH2_FAC_SOVIET && role == ROLE_INF) ? 50.0f : 60.0f;
+        if (role == ROLE_ENG) {
+          if (eng_upg >= 2 || (eng_upg >= 1 && pl->muni < 85.0f)) continue;
+          pl->muni -= 60.0f;
+          s->has_upgrade = true;
+          break;
+        } else if (role == ROLE_INF && (pl->faction == COH2_FAC_GERMAN || pl->bldg_built[4])) {
+          pl->muni -= (pl->faction == COH2_FAC_SOVIET) ? 50.0f : 60.0f;
           s->has_upgrade = true;
           break;
         }
@@ -1138,9 +1151,12 @@ static void sim_model_macro_step(SimState *st, int side, float dt_macro) {
       if (dup) continue;
     }
     if (save_fuel && u->fuel > 0.0f && u->req_bldg < 3 && !u->is_callin) continue;
-    /* Preserve T3 fuel for T4 Tank Depot -> T-34/76 & T-34/85 instead of burning 75 Fuel on fragile SU-76! */
-    if (save_fuel && pl->faction == COH2_FAC_SOVIET && uid == 9 && !pl->bldg_built[4]) continue;
-    if (u->role == ROLE_ENG && role_cnt[ROLE_ENG] >= 3) continue;
+    /* NEVER burn 75 T3 fuel on micro-heavy casemate SU-76 before T4 Tank Depot -> T-34/76 & T-34/85! */
+    if (pl->faction == COH2_FAC_SOVIET && uid == 9 && !pl->bldg_built[4]) continue;
+    /* Once medium-tank factory is built, build real medium tanks (T-34 / Panzer IV) instead of outdated light vehicles! */
+    if (pl->faction == COH2_FAC_SOVIET && uid == 8 && pl->bldg_built[4]) continue;
+    if (pl->faction == COH2_FAC_GERMAN && uid == 7 && pl->bldg_built[3]) continue;
+    if (u->role == ROLE_ENG && role_cnt[ROLE_ENG] >= 2) continue;
     if (u->role == ROLE_INF && role_cnt[ROLE_INF] >= 5) continue;
     if (u->role == ROLE_HMG && role_cnt[ROLE_HMG] >= 2) continue;
     if (u->role == ROLE_MORTAR && role_cnt[ROLE_MORTAR] >= 2) continue;
@@ -1155,11 +1171,16 @@ static void sim_model_macro_step(SimState *st, int side, float dt_macro) {
       if (u->role == ROLE_AT_GUN || u->role == ROLE_TD || u->role == ROLE_MED_TANK || u->role == ROLE_HEAVY_TANK) {
         if (!(pl->faction == COH2_FAC_SOVIET && uid == 9)) sc += armor_shift;
       }
-      /* 1:1 with live_bridge.py: favor versatile 360-turret T-34/76 & T-34/85 over micro-heavy casemate SU-76! */
+      /* 1:1 with live_bridge.py: favor versatile turreted medium/heavy tanks over micro-heavy casemate SU-76! */
       if (pl->faction == COH2_FAC_SOVIET) {
-        if (uid == 9) sc -= 1.4f;       /* SU-76: fragile 5-deg fixed casemate */
-        else if (uid == 10) sc += 0.9f; /* T-34/76: versatile T4 medium tank */
-        else if (uid == 14) sc += 1.2f; /* T-34/85: elite Guards Motor medium tank */
+        if (uid == 9) sc -= 2.0f;       /* SU-76: fragile 5-deg fixed casemate */
+        else if (uid == 10) sc += 1.2f; /* T-34/76: versatile T4 medium tank */
+        else if (uid == 14) sc += 1.5f; /* T-34/85: elite Guards Motor medium tank */
+      } else {
+        if (uid == 9) sc += 0.9f;       /* Panzer IV: versatile T3 medium tank */
+        else if (uid == 11) sc += 1.1f; /* Panther: T4 heavy-medium tank */
+        else if (uid == 13) sc += 1.0f; /* Command Panzer IV */
+        else if (uid == 14) sc += 1.2f; /* Tiger I */
       }
       if (sc > best_sc) { best_sc = sc; best_action = 10 + uid; best_affordable = afford; }
     }
@@ -1173,8 +1194,14 @@ static void sim_model_macro_step(SimState *st, int side, float dt_macro) {
     }
   }
 
-  /* 3. Reinforce squads near HQ AFTER affordable primary build/produce (1:1 with live_bridge.py!):
-        Never deadlock at-HQ reinforce hold; only spend MP on affordable tech/tanks first when ready! */
+  /* Smart MP reservation for fuel-ready Tech T2-T4 or Tanks (fuel >= 70):
+     still reinforce critically depleted squads (<50% models) so ZERO deadlock,
+     while skipping top-off reinforces so MP hits 280/380 for T4 & T-34/Panzer IV! */
+  bool saving_big = (!best_affordable && best_action >= 0 &&
+                     (best_action < 4 || COH2_UNITS[pl->faction][best_action - 10].fuel >= 70.0f));
+  pl->saving_big_mp = saving_big;
+
+  /* 3. Reinforce squads near HQ AFTER affordable primary build/produce (1:1 with live_bridge.py!) */
   float reinf_pref = out[19];
   if (reinf_pref > -0.25f) {
     for (int i = 0; i < SIM_MAX_SQUADS; ++i) {
@@ -1182,6 +1209,7 @@ static void sim_model_macro_step(SimState *st, int side, float dt_macro) {
       if (!s->alive || s->reinf_timer > 0.0f) continue;
       const Coh2UnitSpec *u = &COH2_UNITS[pl->faction][s->unit_idx];
       if (u->is_vehicle || s->n_models >= u->n_models) continue;
+      if (saving_big && (float)s->n_models >= (float)u->n_models * 0.50f) continue;
       if (sim_dist(s->x, s->z, hqx, hqz) < 42.0f && pl->mp >= u->reinf_mp) {
         pl->mp -= u->reinf_mp;
         s->reinf_timer = u->reinf_sec;
@@ -1218,10 +1246,16 @@ static void sim_model_micro_step(SimState *st, int side, float dt_micro) {
     if (!s->alive || s->retreating || s->build_task_tier > 0) continue;
     const Coh2UnitSpec *u = &COH2_UNITS[pl->faction][s->unit_idx];
 
-    /* Match live_bridge.py HQ reinforce/heal hold: let depleted/healing infantry finish recovering at HQ! */
+    float sq_hp_frac = u->is_vehicle
+                       ? (s->cur_model_hp / u->hp_model)
+                       : (((float)(s->n_models - 1) * u->hp_model + s->cur_model_hp) / ((float)u->n_models * u->hp_model));
+
+    /* Match live_bridge.py HQ reinforce/heal hold: let depleted/healing infantry finish recovering at HQ!
+       When saving_big_mp is active for fuel-ready T2-T4/Tanks, only hold critically depleted squads (<50%)! */
     if (!u->is_vehicle && sim_dist(s->x, s->z, hqx, hqz) < 48.0f) {
-      if ((pl->mp >= 45.0f && (float)s->n_models < (float)u->n_models * 0.75f) ||
-          (pl->global_upg_heal && s->cur_model_hp < u->hp_model * 0.65f)) {
+      float hold_frac = pl->saving_big_mp ? 0.50f : 0.75f;
+      if ((pl->mp >= 45.0f && (float)s->n_models < (float)u->n_models * hold_frac) ||
+          (pl->global_upg_heal && sq_hp_frac < 0.65f)) {
         s->dest_x = hqx; s->dest_z = hqz; s->target_pt = -1;
         continue;
       }
@@ -1266,7 +1300,7 @@ static void sim_model_micro_step(SimState *st, int side, float dt_micro) {
     memset(x, 0, sizeof(x));
     x[0] = (float)u->role / 8.0f;
     x[1] = u->is_vehicle ? (s->cur_model_hp / u->hp_model) : ((float)s->n_models / (float)u->n_models);
-    x[2] = s->cur_model_hp / u->hp_model;
+    x[2] = sq_hp_frac; /* 1:1 with live RelicCoH2 ui_health_fraction (total squad HP fraction!) */
     x[3] = s->suppression;
     x[4] = cover_val;
     x[5] = (float)s->vet / 3.0f;
@@ -1369,6 +1403,19 @@ static void sim_model_micro_step(SimState *st, int side, float dt_micro) {
     if (!can_support) {
       logits[ORD_SUPPORT_REP] = -1e4f;
     }
+    /* Prevent phantom retreats when squad is healthy & not outnumbered; preserve veteran squads near wipe! */
+    float m_frac_r = u->is_vehicle ? sq_hp_frac : ((float)s->n_models / (float)u->n_models);
+    bool healthy_safe = (!u->is_vehicle && m_frac_r >= 0.67f && sq_hp_frac >= 0.62f && s->suppression < 0.25f &&
+                         (near_e < 0 || local_enemy <= local_ally * 1.15f));
+    if (healthy_safe) {
+      logits[ORD_RETREAT_HQ] = -1e4f;
+    } else if (!u->is_vehicle && sim_dist(s->x, s->z, hqx, hqz) > 35.0f && near_e >= 0) {
+      bool near_wipe = (s->n_models <= 1) || (u->n_models >= 5 && s->n_models <= 2 && sq_hp_frac < 0.36f) ||
+                       (s->suppression >= 0.70f && s->n_models <= 2);
+      if (near_wipe) logits[ORD_RETREAT_HQ] += 4.5f;
+    }
+    /* Infantry kite_rev just walks backward without firing -> reserve kite_rev for vehicles! */
+    if (!u->is_vehicle) logits[ORD_KITE_REVERSE] -= 2.5f;
 
     int best_ord = 0;
     for (int k = 1; k < 12; ++k) if (logits[k] > logits[best_ord]) best_ord = k;
@@ -1421,7 +1468,8 @@ static void sim_model_micro_step(SimState *st, int side, float dt_micro) {
       s->target_enemy = tgt_e;
       if (tgt_e >= 0) {
         const SimSquad *es = &en->sq[tgt_e];
-        if (tgt_d >= ideal_r * 0.60f && tgt_d <= u->range_max * 0.96f) {
+        /* NEVER pack up & walk backwards when enemy enters close range — stay deployed and fire/suppress! */
+        if (tgt_d <= u->range_max * 0.96f) {
           s->dest_x = s->x; s->dest_z = s->z;
           float want_ang = atan2f(es->z - s->z, es->x - s->x);
           if (fabsf(sim_wrap_angle(want_ang - s->facing)) * (180.0f / SIM_PI) > u->arc_deg * 0.85f) {
@@ -2877,6 +2925,7 @@ static SimResult sim_run_match_ramp(const Coh2Map *map,
                  + 0.40f * (float)pl->squads_killed - 0.65f * (float)pl->squads_lost
                  + 1.80f * (float)pl->vehicles_killed - 0.55f * (float)pl->vehicles_lost, -7.0f, 8.0f);
     float pres_bonus = 0.06f * fminf(15.0f, (float)pl->retreats_done)
+                     - ((pl->retreats_done > 45) ? (0.04f * fminf(50.0f, (float)(pl->retreats_done - 45))) : 0.0f)
                      + 0.04f * fminf(25.0f, (float)pl->reinforces_done)
                      + 0.35f * fminf(4.0f, (float)pl->cmd_callins_done)
                      + 0.35f * fminf(3.0f, (float)pl->recrews_done);

@@ -176,6 +176,7 @@ typedef struct {
   const Coh2LnnMoeModel *m1;
   int n_games;
   int fixed_micro_period;
+  int fixed_map_idx;        /* -1 = cycle all maps, >=0 = pin to specific map (e.g. 0=across_the_rhine) */
   uint64_t base_seed;
   SimResult results[64];
   volatile LONG next_game;
@@ -186,8 +187,8 @@ static DWORD WINAPI eval_worker_proc(LPVOID arg) {
   for (;;) {
     LONG g = InterlockedIncrement(&ej->next_game) - 1;
     if (g >= ej->n_games) break;
-    int map_idx = (int)(g % g_num_maps);
-    bool swap = ((g / g_num_maps) & 1) != 0;
+    int map_idx = (ej->fixed_map_idx >= 0) ? ej->fixed_map_idx : (int)(g % g_num_maps);
+    bool swap = (ej->fixed_map_idx >= 0) ? ((g & 1) != 0) : (((g / g_num_maps) & 1) != 0);
     uint64_t seed = ej->base_seed ^ ((uint64_t)(g + 1) * 0x9e3779b97f4a7c15ULL);
     ej->results[g] = sim_run_match_ex(&g_maps[map_idx],
                                       ej->fac0, ej->ctrl0, ej->diff0, ej->m0,
@@ -220,10 +221,10 @@ typedef struct {
   float avg_fit;
 } EvalSummary;
 
-static EvalSummary run_parallel_eval_ex(int n_threads, int n_games,
-                                        int fac0, int ctrl0, int diff0, const Coh2LnnMoeModel *m0,
-                                        int fac1, int ctrl1, int diff1, const Coh2LnnMoeModel *m1,
-                                        uint64_t base_seed, int fixed_micro_period) {
+static EvalSummary run_parallel_eval_map(int n_threads, int n_games,
+                                         int fac0, int ctrl0, int diff0, const Coh2LnnMoeModel *m0,
+                                         int fac1, int ctrl1, int diff1, const Coh2LnnMoeModel *m1,
+                                         uint64_t base_seed, int fixed_micro_period, int fixed_map_idx) {
   if (n_games > 64) n_games = 64;
   EvalJob ej;
   memset(&ej, 0, sizeof(ej));
@@ -231,6 +232,7 @@ static EvalSummary run_parallel_eval_ex(int n_threads, int n_games,
   ej.fac1 = fac1; ej.ctrl1 = ctrl1; ej.diff1 = diff1; ej.m1 = m1;
   ej.n_games = n_games;
   ej.fixed_micro_period = fixed_micro_period;
+  ej.fixed_map_idx = fixed_map_idx;
   ej.base_seed = base_seed;
 
   int nt = n_threads < n_games ? n_threads : n_games;
@@ -277,11 +279,18 @@ static EvalSummary run_parallel_eval_ex(int n_threads, int n_games,
   return es;
 }
 
+static EvalSummary run_parallel_eval_ex(int n_threads, int n_games,
+                                        int fac0, int ctrl0, int diff0, const Coh2LnnMoeModel *m0,
+                                        int fac1, int ctrl1, int diff1, const Coh2LnnMoeModel *m1,
+                                        uint64_t base_seed, int fixed_micro_period) {
+  return run_parallel_eval_map(n_threads, n_games, fac0, ctrl0, diff0, m0, fac1, ctrl1, diff1, m1, base_seed, fixed_micro_period, -1);
+}
+
 static EvalSummary run_parallel_eval(int n_threads, int n_games,
                                      int fac0, int ctrl0, int diff0, const Coh2LnnMoeModel *m0,
                                      int fac1, int ctrl1, int diff1, const Coh2LnnMoeModel *m1,
                                      uint64_t base_seed) {
-  return run_parallel_eval_ex(n_threads, n_games, fac0, ctrl0, diff0, m0, fac1, ctrl1, diff1, m1, base_seed, 0);
+  return run_parallel_eval_map(n_threads, n_games, fac0, ctrl0, diff0, m0, fac1, ctrl1, diff1, m1, base_seed, 0, -1);
 }
 
 /* ============================================================================
@@ -948,6 +957,10 @@ int main(int argc, char **argv) {
                                             COH2_FAC_SOVIET, CTRL_BUILTIN_AI, AI_DIFF_EXPERT, NULL, 9503ULL, 3);
     printf("[EVAL40 @1.5s-LIVE ] SOV vs HARD=%5.1f%% (VP%+4.0f) | SOV vs EXPERT=%5.1f%% (VP%+4.0f) | GER vs EXPERT=%5.1f%% (VP%+4.0f)\n",
            s15h.win_rate, s15h.avg_vp_margin, s15e.win_rate, s15e.avg_vp_margin, g15e.win_rate, g15e.avg_vp_margin);
+    EvalSummary rh = run_parallel_eval_map(n_threads, 20, COH2_FAC_SOVIET, CTRL_LNN_MOE, 0, sov,
+                                           COH2_FAC_GERMAN, CTRL_BUILTIN_AI, AI_DIFF_HARD, NULL, 9601ULL, 3, 0);
+    printf("[EVAL20 RHINE-LIVE ] SOV vs HARD=%5.1f%% (VP%+4.0f MT=%.1f T=%.1f F=%3.0f Ret=%.1f VK=%.1f)\n",
+           rh.win_rate, rh.avg_vp_margin, rh.avg_med_tanks, rh.avg_tech, rh.avg_fuel, rh.avg_retreats, rh.avg_veh_kills);
     EvalSummary sp = run_parallel_eval(n_threads, 40, COH2_FAC_SOVIET, CTRL_LNN_MOE, 0, sov,
                                        COH2_FAC_GERMAN, CTRL_LNN_MOE, 0, ger, 9999ULL);
     printf("[EVAL40 SELF-PLAY  ] SOVIET vs OSTHEER: SovWR=%5.1f%% GerWR=%5.1f%% avgSec=%.0fs\n",
