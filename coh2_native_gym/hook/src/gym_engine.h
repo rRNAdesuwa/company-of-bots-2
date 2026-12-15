@@ -1000,15 +1000,18 @@ inline std::string RunGymStep(const char* obsText) {
     // Emit Reinforce (respecting savingBig / hold_for_armor just like coh2_sim_core.h!) & HQ / Bunker / Squad Upgrades
     const bool spending = !g_cmdBuf.empty();
     int reinfIds[2] = {0};
-    if (expert && !spending && o.mp>=22.f && (!committed || ost)) {
+    // The per-squad filter below already limits a reservation to one emergency
+    // queue slot. A blanket Soviet veto stranded depleted squads at a funded HQ.
+    if (expert && !spending && o.mp>=22.f) {
         int used=0;
         float left=o.mp-constructionCash;
         for (int pass=0;pass<2 && used<2;++pass) for (const auto& s:o.own) {
             if (used==2) break;
             if (!s.can_reinf || s.busy_build || s.retreating || s.queue>=s.max_models-s.models ||
                 s.queue>=2 || s.uidx<0 || s.uidx>=COH2_NUM_UNITS) continue;
-            if ((s.models<=2)!=(pass==0)) continue;
-            if ((g_plan>=0 || committed) && (s.models>2 || s.queue) &&
+            const bool depleted = DepletedCrew(s);
+            if (depleted!=(pass==0)) continue;
+            if ((g_plan>=0 || committed) && (!depleted || s.queue) &&
                 !(ost && s.uidx==6 && s.models<4 && !s.queue)) continue;
 
             if (!ost && pass && !wantReinf && !s.queue && s.models+1==s.max_models) continue;
@@ -1116,10 +1119,10 @@ inline std::string RunGymStep(const char* obsText) {
                     resumeEngId = s.sq_id;
                     // Mirror the SCAR per-building retry window. Keep the engineer
                     // assigned while waiting so another order cannot cancel the work.
-                    if (!ost || o.t_sec + .001f >= g_nextResume[o.inc_bldg_eid]) {
+                    if (!expert || o.t_sec + .001f >= g_nextResume[o.inc_bldg_eid]) {
                         std::snprintf(tmp, sizeof(tmp), "RESUME|%d|%d;", s.sq_id, o.inc_bldg_eid);
                         g_cmdBuf += tmp;
-                        if (ost) g_nextResume[o.inc_bldg_eid] = o.t_sec + 12.f;
+                        if (expert) g_nextResume[o.inc_bldg_eid] = o.t_sec + 12.f;
                     }
                     break;
                 }
@@ -1224,7 +1227,7 @@ inline std::string RunGymStep(const char* obsText) {
             g_lastIssuedOp.erase(s.sq_id);
             continue;
         }
-        if (s.models <= 2 && (s.sq_id == reinfIds[0] || s.sq_id == reinfIds[1])) continue;
+        if (DepletedCrew(s) && (s.sq_id == reinfIds[0] || s.sq_id == reinfIds[1])) continue;
         if (s.uidx < 0 || s.uidx >= COH2_NUM_UNITS) continue;
         const Coh2UnitSpec& u = COH2_UNITS[fac][s.uidx];
 
@@ -1351,7 +1354,7 @@ inline std::string RunGymStep(const char* obsText) {
         const bool priority = priorityEnemy >= 0;
         if (priority) { nearE = priorityEnemy; nearEd = priorityDist; }
         const bool capper = !u.is_vehicle && !u.is_team_weapon && u.cap_rate > 0.01f;
-        const bool atRisk = !u.is_vehicle && (s.models <= 2 || s.hp_frac < 0.40f || s.supp >= 0.65f);
+        const bool atRisk = !u.is_vehicle && (DepletedCrew(s) || s.hp_frac < 0.40f || s.supp >= 0.65f);
         const bool haveTarget = s.target_pt >= 0 && s.target_pt < static_cast<int>(o.pts.size());
         const bool vpTarget = haveTarget && o.pts[s.target_pt].kind == 3;
         const float elapsed = o.t_sec - g_lastIssuedSec[s.sq_id];
@@ -1372,10 +1375,15 @@ inline std::string RunGymStep(const char* obsText) {
         const bool urgent=withdrawSmall || (expert && capper && dHq>35.f && !snare &&
             ((exposed && s.in_combat && (s.models<=3 || s.hp_frac<.72f)) ||
             (s.models<=(sov ? 2 : 1) || (s.models<=2 && (s.in_combat || closest<37.f)) || s.hp_frac<0.34f || (s.hp_frac<0.47f && closest<24.f && !screened))));
+        // Don't let an old CAP/attack cooldown or a priority target silently
+        // remove a legal retreat. Keep the action choice with the micro head.
+        const bool canBreakOff = sov && expert && capper && s.in_combat && dHq>35.f &&
+            (s.hp_frac<.45f || DepletedCrew(s) || s.supp>=.70f);
         if (expert) {
             // A RET may take a few ticks to register. Retry on a timeout,
             // and always let a new emergency interrupt a field order.
-            if (ost && (urgent || withdrawTeam) && g_lastIssuedOp[s.sq_id]==5 && elapsed<6.f) continue;
+            if ((ost ? (urgent || withdrawTeam) : (capper || withdrawTeam)) &&
+                g_lastIssuedOp[s.sq_id]==5 && elapsed<6.f) continue;
             if (ost && gun && !priority && !pullCrew && g_lastIssuedOp[s.sq_id]==7 &&
                 g_lastIssuedArg[s.sq_id]==g_home.focus && elapsed<(s.moving ? 24.f : 12.f)) continue;
             if (ost && !tank && !defend && !repair && dHq<29.f && !s.in_combat && o.upg_heal &&
@@ -1388,10 +1396,10 @@ inline std::string RunGymStep(const char* obsText) {
                 (ost && (priority || (repairBuilding && home.hit) || !o.bldg_eid[0])))) continue;
             if (tank && g_expert.repairing==s.sq_id && dHq<42.f && s.hp_frac<0.88f &&
                 !s.in_combat && !home.hit && !priority && o.t_sec-g_expert.repairProgress<25.f) continue;
-            if (g_lastIssuedOp[s.sq_id]==8 && elapsed<4.5f && !urgent) continue;
-            if (g_lastIssuedOp[s.sq_id]==3 && elapsed<4.5f && !urgent && !snare && !fallBack && !withdrawTeam && !pullCrew && !repair &&
+            if (g_lastIssuedOp[s.sq_id]==8 && elapsed<4.5f && !urgent && !canBreakOff) continue;
+            if (g_lastIssuedOp[s.sq_id]==3 && elapsed<4.5f && !urgent && !canBreakOff && !snare && !fallBack && !withdrawTeam && !pullCrew && !repair &&
                 !(ost && defend && home.vehicle>=0 && g_lastIssuedArg[s.sq_id]!=g_home.focus)) continue;
-            if (!urgent && !priority && !defend && !repair && !pullCrew && !withdrawTeam && !fallBack) {
+            if (!urgent && !canBreakOff && !priority && !defend && !repair && !pullCrew && !withdrawTeam && !fallBack) {
                 if (u.is_team_weapon && s.in_combat && s.hp_frac>=0.5f && elapsed<20.f) continue;
                 if (!sov && u.role==ROLE_HMG && s.setup && vpTarget && (closest<40.f ||
                     (Dist2D(s.x,s.z,o.pts[s.target_pt].x,o.pts[s.target_pt].z)<38.f && elapsed<60.f))) continue;
@@ -1408,7 +1416,7 @@ inline std::string RunGymStep(const char* obsText) {
             !s.retreating && g_lastIssuedOp[s.sq_id]==0 && g_lastIssuedSec[s.sq_id]>0.f &&
             elapsed<42.f && ((s.can_reinf && s.models<=std::max(2,s.max_models/2)) ||
                              (o.upg_heal && s.hp_frac<0.62f))) continue;
-        if (!urgent && (sov || ost || repair || gun || tank || defend || withdrawTeam)) {
+        if (!urgent && !canBreakOff && (sov || ost || repair || gun || tank || defend || withdrawTeam)) {
             if (g_lastIssuedOp[s.sq_id]==8 && elapsed<4.5f) continue;
             if (defend && !priority && !fallBack && !pullCrew && !g_recover.count(s.sq_id) &&
                 g_lastIssuedOp[s.sq_id]==7) {
@@ -1666,6 +1674,7 @@ inline std::string RunGymStep(const char* obsText) {
             else if (ost && u.is_team_weapon && vpTot) omask=1u;
             else if (sov && capper && dHq>40.f && (s.models<=2 || s.hp_frac<0.32f) && o.t_sec>420.f) omask=1u<<10;
             else if (tank) omask &= ~((1u<<5)|(1u<<6)|(1u<<7));
+            if (canBreakOff || (sov && expert && urgent)) omask |= 1u<<10;
             if (omask == 0) continue;
         }
 

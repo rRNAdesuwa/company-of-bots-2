@@ -1,4 +1,4 @@
-"""Synchronous, paired 1v1 collection. V4 diff=4 denotes model vs model."""
+"""Synchronous 1v1 league. V4 diff=4 denotes model vs model, 3 denotes expert AI."""
 from __future__ import annotations
 
 import hashlib
@@ -7,6 +7,7 @@ import math
 import os
 from pathlib import Path
 import random
+import re
 import shutil
 import struct
 import subprocess
@@ -31,20 +32,21 @@ def generation(p, side):
     return gen
 
 
-def read_v4(path, side, gen):
+def read_v4(path, side, gen, diff=4):
     raw = path.read_bytes()
     h = HEADER.unpack_from(raw)
     m, i, p = h[7:10]
-    if (h[:3] != (0x47594D34, side, 4) or h[3] not in (-1, 1) or h[26] != gen
+    if (diff not in (3,4) or h[:3] != (0x47594D34, side, diff) or h[3] not in (-1, 1) or h[26] != gen
             or m <= 0 or i <= 0 or p < 0 or h[18] <= 0 or h[19] < 0 or h[6] <= 0
             or not all(map(math.isfinite, h)) or len(raw) != HEADER.size + m*MAC + i*MIC + p*PT):
-        raise ValueError(f"invalid selfplay V4: {path}")
+        raise ValueError(f"invalid league V4: {path}")
     rewards = [struct.unpack_from("<f", raw, HEADER.size + MAC*j - 4)[0] for j in range(1, m+1)]
     total = math.fsum(rewards)
     if (not math.isfinite(total) or h[3]*total <= 0 or h[3]*h[-1] <= 0
-            or abs(total-h[-1]) > .001 or abs(total - (2.5*h[3]+1.4*(h[4]-h[5])/500)) > .001):
+            or abs(total-h[-1]) > .001
+            or (diff==4 and abs(total - (2.5*h[3]+1.4*(h[4]-h[5])/500)) > .001)):
         raise ValueError(f"invalid return: {path}")
-    row = dict(faction=SIDES[side], gen=gen, sign=h[3], vp=h[4:6], seconds=h[6],
+    row = dict(faction=SIDES[side], gen=gen, diff=diff, sign=h[3], vp=h[4:6], seconds=h[6], l=h[11],
                mac=m, mic=i, pt=p, buildings=h[13], units=h[14], t3=h[15], t4=h[16], mt=h[17],
                cmd_ok=h[18], cmd_fail=h[19], t3_sec=h[20], t4_sec=h[21], map_idx=h[23],
                worker=h[24], ep=h[25], reward=total, sha256=hashlib.sha256(raw).hexdigest())
@@ -72,8 +74,9 @@ def choose_matches(current, pool, args, rng, active):
     Keep at least one current-current worker for simultaneous on-policy updates.
     """
     matches = []
-    reserved = rng.randrange(args.workers) if pool and len(active)==2 else None
-    for k in range(args.workers):
+    count = args.workers - getattr(args, "expert_mix_workers", 0)
+    reserved = rng.randrange(count) if pool and len(active)==2 else None
+    for k in range(count):
         paths, frozen = list(current), None
         if pool and k != reserved and rng.random() < args.history_prob:
             frozen = 1 - rng.choice(active)
@@ -86,18 +89,53 @@ def choose_matches(current, pool, args, rng, active):
     return matches
 
 
-def stats(side, rows):
+def stats(side, rows, source="SELFPLAY"):
     n = len(rows)
     wins = sum(r["sign"] > 0 for r in rows)
     dvp = sum(r["vp"][0]-r["vp"][1] for r in rows) / n
     totals = {key: sum(r[key] for r in rows) for key in ("t3", "t4", "mt", "cmd_ok", "cmd_fail")}
-    print(f"[SELFPLAY {SIDES[side]}] WR={wins/n:.2%} ({wins}/{n}) dVP={dvp:+.3f} "
+    avg_l = sum(r["l"] for r in rows) / n
+    print(f"[{source} {SIDES[side]}] WR={wins/n:.2%} ({wins}/{n}) dVP={dvp:+.3f} L={avg_l:.3f} "
           f"T3={totals['t3']}/{n} T4={totals['t4']}/{n} MT={totals['mt']} "
           f"cmd={totals['cmd_ok']}/{totals['cmd_fail']}", flush=True)
-    return dict(games=n, wins=wins, dvp=dvp, **totals)
+    return dict(games=n, wins=wins, dvp=dvp, l=avg_l, **totals)
 
 
-def collect(args, trainer, directory, matches, pool, active, stop):
+def league_jobs(matches, current, mix_workers):
+    """(paths, PFSP opponent, expert learner). AI games always use current weights."""
+    jobs = [(paths, frozen, None) for paths, frozen in matches]
+    jobs.extend((current, None, j % 2) for j in range(mix_workers))
+    return jobs
+
+
+def verify_expert_log(directory, records, side, gen, explore):
+    """Check one independent startup and trajectory commit per episode, including restarts."""
+    first = records[0]
+    log = (directory/f"job_w{first['worker']:02d}"/"native_logs"/f"coh2_frame_bridge_{first['pid']}.log")
+    content = log.read_text(encoding="utf8", errors="replace")
+    if any(tok in content for tok in ("FATAL_", " ERR:", "GYM_TRAJ_ERROR", "fallback fresh init", "SELFPLAY")):
+        raise ValueError(f"invalid expert worker: {log}")
+    parts = content.split("GYM_TRAJ_COMMIT ")
+    if len(parts) != len(records)+1:
+        raise ValueError(f"incomplete expert commits: {log}")
+    for n, ep in enumerate(records):
+        text = parts[n]
+        rates = re.search(r"SLOT_RATES ownDiff=0 ownFuel=4\.00 oppFuel=([0-9.]+) oppTeam=1", text)
+        markers = ("DUEL_ROSTER players=2 ownHuman=true oppHuman=false oppIsAI=true",
+                   "isAI=true aiEnabled=true reqDiff=3 actualDiff=3",
+                   f"team=0 race={SIDES[side]} aiEnabled=false oppRace={SIDES[1-side]}",
+                   "SLOT_RATES ownDiff=0 ownFuel=4.00", f"GYM_POLICY explore={int(explore)}",
+                   f"GYM_EP_END ep={ep['ep']} fac={side} win={1 if ep['won'] else -1} ")
+        if (ep["ep"] != n+1 or ep["pid"] != first["pid"] or ep["worker"] != first["worker"]
+                or ep["faction"] != SIDES[side] or ep["diff"] != 3 or ep["own_team"] != 1
+                or ep["winner_team"] not in (1,2) or ep["won"] != (ep["winner_team"] == 1)
+                or text.count("OPP_AI_VERIFIED") != 1 or any(text.count(tok) != 1 for tok in markers)
+                or not rates or float(rates[1]) <= 4
+                or parts[n+1].splitlines()[0].strip() != f"ep={ep['ep']} gen={gen}"):
+            raise ValueError(f"unverified expert episode {ep['ep']}: {log}")
+
+
+def collect(args, trainer, directory, jobs, pool, active, stop, rotation=0):
     maps = [x.strip() for x in args.maps.split(",") if x.strip()]
     quota = args.eval_eps_per_worker if args.freeze else args.batch_eps // args.workers
     traj = directory / "trajs"
@@ -105,16 +143,20 @@ def collect(args, trainer, directory, matches, pool, active, stop):
     for side in SIDES:
         (traj / side).mkdir(parents=True)
     try:
-        for k, (paths, frozen) in enumerate(matches):
+        for k, (paths, frozen, expert) in enumerate(jobs):
             wid = k + args.worker_offset
-            mid = k % len(maps)
+            mid = (k + rotation) % len(maps)
+            paired = expert is None
+            learner = 0 if paired else expert
             expected[wid] = [generation(path,j) for j,path in enumerate(paths)]
             if trainer._STOP or stop.exists():
                 raise InterruptedError("selfplay stopped")
             procs[wid] = trainer.spawn_worker(
-                wid, args.worker_tag, "soviet", 3, maps[mid], mid, paths[0], traj, directory, stop,
+                wid, args.worker_tag, SIDES[learner], 3, maps[mid], mid, paths[learner],
+                traj if paired else traj/SIDES[learner], directory, stop,
                 quota, args.tickets, args.burst, int(not args.freeze), args.temp_mac, args.temp_mic,
-                args.temp_pt, args.temp_gate, directory/f"worker_{wid}.json", selfplay_german=paths[1])
+                args.temp_pt, args.temp_gate, directory/f"worker_{wid}.json",
+                german_1v1=expert == 1, selfplay_german=paths[1] if paired else None)
             if k+1 < args.workers:
                 time.sleep(args.stagger_s)
         while any(p.poll() is None for p in procs.values()):
@@ -132,17 +174,33 @@ def collect(args, trainer, directory, matches, pool, active, stop):
     if any(codes.values()) or stop.exists():
         raise RuntimeError(f"incomplete workers: {codes}")
 
-    games = []
-    for k,(paths, frozen) in enumerate(matches):
+    games, experts = [], []
+    for k,(paths, frozen, expert) in enumerate(jobs):
         wid = k + args.worker_offset
-        mid = k % len(maps)
+        mid = (k + rotation) % len(maps)
         records = json.loads((directory/f"worker_{wid}.json").read_text(encoding="utf8"))["episodes"]
-        if [r["ep"] for r in records] != list(range(1,quota+1)):
+        if ([r["ep"] for r in records] != list(range(1,quota+1))
+                or any(r["worker"] != wid or r["map"] != maps[mid] for r in records)):
             raise RuntimeError(f"incomplete episodes w{wid}")
+        if expert is not None:
+            verify_expert_log(directory, records, expert, expected[wid][expert], True)
         for rec in records:
+            pattern = f"traj_w{wid:02d}_p{rec['pid']}_e{rec['ep']:04d}_*.traj"
+            meta = dict(map=maps[mid], pid=rec["pid"], match_s=rec["match_s"])
+            if expert is not None:
+                name = SIDES[expert]
+                file, = (traj/name).glob(pattern)
+                row, _ = read_v4(file, expert, expected[wid][expert], diff=3)
+                if ((row["map_idx"], row["worker"], row["ep"]) != (mid, wid, rec["ep"])
+                        or (row["sign"] == 1) != rec["won"]):
+                    raise ValueError(f"mismatched expert V4: {file}")
+                row["train"] = expert in active
+                if not row["train"]:
+                    file.unlink()
+                experts.append(dict(meta, **{name: row}))
+                continue
             files = []
             for name in SIDES:
-                pattern = f"traj_w{wid:02d}_p{rec['pid']}_e{rec['ep']:04d}_*.traj"
                 path, = (traj/name).glob(pattern)
                 files.append(path)
             pair = validate_pair(files, expected[wid], rec, mid)
@@ -154,14 +212,22 @@ def collect(args, trainer, directory, matches, pool, active, stop):
                 pair[side]["train"] = side in active and side != frozen and not args.freeze
                 if not pair[side]["train"]:
                     file.unlink()
-            games.append(dict(map=maps[mid],pid=rec["pid"],match_s=rec["match_s"],
-                              frozen_side=frozen, soviet=pair[0],german=pair[1]))
+            games.append(dict(meta, frozen_side=frozen, soviet=pair[0], german=pair[1]))
     summary = {name:stats(side,[g[name] for g in games]) for side,name in enumerate(SIDES)}
     (directory/"pairs.json").write_text(json.dumps(dict(episodes=games, stats=summary, rc3=0), indent=2))
-    for side,name in enumerate(SIDES):
-        if len(list((traj/name).glob("*.traj*"))) != sum(g[name]["train"] for g in games):
+    if experts:
+        summary = {name:stats(side,[g[name] for g in experts if name in g], "EXPERT")
+                   for side,name in enumerate(SIDES)}
+        (directory/"experts.json").write_text(json.dumps(dict(episodes=experts, stats=summary, rc3=0), indent=2))
+    batch = games + experts
+    for name in SIDES:
+        if len(list((traj/name).glob("*.traj*"))) != len(training_rows(batch, name)):
             raise RuntimeError("unmatched trajectory")
-    return games
+    return batch
+
+
+def training_rows(games, name):
+    return [g[name] for g in games if name in g and g[name]["train"]]
 
 
 def run(args, trainer):
@@ -175,6 +241,10 @@ def run(args, trainer):
     print(f"[SELFPLAY] gen={gens} explore={int(not args.freeze)} tickets=500 burst=8 workers={args.workers}", flush=True)
     os.environ.pop("COH2_GYM_ANNEAL",None)
     pool, current = [], initial
+    mix = getattr(args, "expert_mix_workers", 0)
+    if mix:
+        print(f"[LEAGUE] workers selfplay={args.workers-mix} expert_soviet={mix//2} "
+              f"expert_german={mix//2} expert_diff=3 batch_games={args.batch_eps}", flush=True)
     rng = random.Random(args.history_seed)
     index = 0
     while not trainer._STOP and not stop.exists() and (not args.iters or index < args.iters):
@@ -182,7 +252,7 @@ def run(args, trainer):
         directory = out/f"batch_{index:05d}"
         directory.mkdir()
         active = schedule(index,args.update_schedule)
-        matches = choose_matches(current,pool,args,rng,active)
+        jobs = league_jobs(choose_matches(current,pool,args,rng,active), current, mix)
         rollout = args
         if not args.freeze and args.anneal_iters:
             from copy import copy
@@ -191,16 +261,18 @@ def run(args, trainer):
             for key in ("temp_mac","temp_mic","temp_pt","temp_gate"):
                 setattr(rollout,key,max(.05,getattr(args,key)*scale))
         try:
-            games = collect(rollout, trainer, directory, matches, pool, active, stop)
+            games = collect(rollout, trainer, directory, jobs, pool, active, stop, index-1 if mix else 0)
             if args.freeze:
                 return 0
-            if any(sum(g[SIDES[j]]["sign"] > 0 and g[SIDES[j]]["train"] for g in games)
+            if any(sum(row["sign"] > 0 for row in training_rows(games, SIDES[j]))
                    < args.min_batch_wins for j in active):
                 print(f"[PPO_SKIPPED] min-batch-wins={args.min_batch_wins}, no changes")
                 break
             candidate = update(args, trainer, directory, current, active, games)
+            decisions = None
             if args.anchor_every and index % args.anchor_every == 0:
-                if not anchor(args, trainer, directory, candidate):
+                decisions = anchor(args, trainer, directory, candidate)
+                if not decisions:
                     print("[ANCHOR] stopped before publication", flush=True)
                     break
             if stop.exists() or trainer._STOP:
@@ -208,6 +280,8 @@ def run(args, trainer):
             # A directory rename publishes both factions and both optimizers together.
             published = out/f"round_{index:05d}"
             candidate[0].parent.rename(published)
+            if decisions:
+                save_bests(out, published, decisions)
             pool.append(dict(paths=current, score=[[0,0],[0,0]]))
             if len(pool)>args.history_size:
                 old = pool.pop(0)
@@ -226,6 +300,8 @@ def run(args, trainer):
                         (pending/(filename+suffix)).unlink(missing_ok=True)
                 pending.rmdir()
             for path in (directory/"trajs").glob("*/*.traj*"):
+                path.unlink()
+            for path in directory.glob("anchor_*/trajs/*.traj*"):
                 path.unlink()
     return 0
 
@@ -258,6 +334,12 @@ def update(args, trainer, directory, current, active, games):
         traj = directory/"trajs"/name
         cmd = [str(trainer.PPO_EXE), "--model",str(model),"--opt",str(opt),
                "--traj-dir",str(traj),"--strict-gen","--delete"]
+        rows = training_rows(games, name)
+        expert = sum(r.get("diff") == 3 for r in rows)
+        if getattr(args, "expert_mix_workers", 0):
+            if not 0 < expert < len(rows):
+                raise ValueError(f"{name} missing mixed source")
+            cmd += ["--mixed-expert-eps", str(expert)]
         for key in ("epochs","lr","lr_mac_mult","lr_mic_mult","lr_pt_mult","lr_gate_mult",
                     "ent","target_kl","entropy_temp"):
             cmd += ["--"+key.replace("_","-"),str(getattr(args,key))]
@@ -268,38 +350,122 @@ def update(args, trainer, directory, current, active, games):
         if run.returncode or list(traj.iterdir()):
             raise RuntimeError(f"{name} PPO rc={run.returncode} or unconsumed trajectories")
         metrics, = (r for line in lines.splitlines() if (r := trainer.parse_ppo_line(line)))
-        if (metrics["eps"] != sum(g[name]["train"] for g in games)
+        if (metrics["eps"] != len(rows) or metrics["fac"] != ("SOV","GER")[j]
                 or generation(model,j) != before+1 or metrics["gen"] != before+1
                 or any(metrics["kl_"+key] is None or not 0 <= metrics["kl_"+key] <= .025 for key in "mipg")):
             raise RuntimeError(f"{name} invalid update")
         result[name] = dict(metrics, before=before, clocks=optimizer_info(opt), finite=True,
+                            selfplay_eps=len(rows)-expert, expert_eps=expert,
                             model_hash=digest(model), opt_hash=digest(opt), deleted=True)
     (directory/"updates.json").write_text(json.dumps(result,indent=2))
     return paths
 
 
 def anchor(args, trainer, directory, models):
-    """Frozen regression on both sides, using the same private archive junction."""
-    import argparse
-    ok = True
+    """Evaluate frozen candidates outside the rollout. Never publish on incomplete evidence."""
+    from copy import copy
+    results = {}
     flags = {key:os.environ.pop(key) for key in list(os.environ)
              if key in ("COH2_GYM_DUPLEX_MJA","COH2_GYM_DUPLEX_INPUT","COH2_GYM_TRACE_DIR")}
     try:
         for j, name in enumerate(SIDES):
-            run = argparse.Namespace(**vars(args))
+            run = copy(args)
             run.mode, run.faction, run.german_1v1 = "eval", name, j==1
+            run.diff, run.sample_eval = 3, False
             run.init_model, run.out_dir = models[j], directory/f"anchor_{name}"
-            run.eval_eps_per_worker, run.sync_batches = 1, False
+            run.eval_eps_per_worker, run.sync_batches = args.anchor_eps_per_worker, False
+            gen = generation(models[j], j)
+            sha = digest(models[j])
             if trainer.run(run):
                 raise RuntimeError("expert anchor failed")
             data = json.loads((run.out_dir/f"eval_{name}_d3.json").read_text())
-            for ep in data["episodes"]:
-                logs = run.out_dir/f"eval_runs/job_w{ep['worker']:02d}/native_logs"
-                text = (logs/f"coh2_frame_bridge_{ep['pid']}.log").read_text(errors="replace")
-                if ("isAI=true aiEnabled=true reqDiff=3 actualDiff=3" not in text
-                        or "ownDiff=0 ownFuel=4.00" not in text or "FATAL_" in text):
-                    raise RuntimeError(f"unverified {name} anchor")
-            ok &= data["wins"] >= args.anchor_min_wins
+            records = data["episodes"]
+            n = run.workers * run.eval_eps_per_worker
+            wins = sum(e["won"] for e in records)
+            if (len(records) != n or data["total"] != n or wins != data["wins"]
+                    or data["explore"] or data["diff"] != 3 or data["faction"] != name
+                    or any(data["returncodes"].values()) or digest(models[j]) != sha):
+                raise RuntimeError(f"invalid {name} anchor")
+            for wid in range(args.worker_offset, args.worker_offset + args.workers):
+                group = [ep for ep in records if ep["worker"] == wid]
+                if len(group) != run.eval_eps_per_worker:
+                    raise RuntimeError(f"incomplete {name} anchor w{wid}")
+                verify_expert_log(run.out_dir/"eval_runs", group, j, gen, False)
+            results[name] = dict(gen=gen, sha256=sha, wins=wins, total=n)
     finally:
         os.environ.update(flags)
-    return ok
+    return apply_anchor(args, directory, models, results)
+
+
+def apply_anchor(args, directory, models, results):
+    """Roll back a failing side inside pending, before the round's atomic rename."""
+    out = directory.parent
+    halt = False
+    for j, name in enumerate(SIDES):
+        row = results[name]
+        floor = getattr(args, "anchor_min_wins_"+name)
+        if floor is None:
+            floor = args.anchor_min_wins
+        best = out/("best_"+FILES[j])
+        meta = best.with_suffix(".json")
+        previous = json.loads(meta.read_text()) if meta.exists() else None
+        if previous and (previous["total"] != row["total"] or digest(best) != previous["sha256"]):
+            raise RuntimeError(f"inconsistent {name} best")
+        passed = row["wins"] >= floor
+        promote = passed and (not previous or row["wins"] > previous["wins"])
+        row.update(floor=floor, passed=passed, promote=promote, published_gen=row["gen"])
+        action = "eligible for best" if promote else "passed"
+        if not passed:
+            if not args.anchor_rollback:
+                halt = True
+                action = "halt"
+            else:
+                # The initial champion is read-only and never supplies optimizer state.
+                src = best if previous else (args.init_soviet, args.init_german)[j]
+                dst = models[j]
+                shutil.copyfile(src, dst)
+                opt = dst.with_suffix(".bin.opt")
+                if previous and previous["opt_sha256"]:
+                    old = best.with_suffix(".bin.opt")
+                    if digest(old) != previous["opt_sha256"]:
+                        raise RuntimeError(f"inconsistent {name} best optimizer")
+                    optimizer_info(old)
+                    shutil.copyfile(old, opt)
+                else:
+                    opt.unlink(missing_ok=True)
+                source = "best" if previous else "initial"
+                row.update(rollback=source, published_gen=generation(dst,j), restored_sha256=digest(dst))
+                action = f"ROLLBACK to {source} gen={row['published_gen']} adam={'restored' if opt.exists() else 'reset'}"
+        print(f"[ANCHOR {name}] gen={row['gen']} wins={row['wins']}/{row['total']} "
+              f"min={floor} {action}", flush=True)
+    if halt:
+        for row in results.values():
+            row.update(promote=False, published_gen=None)
+    (directory/"anchor.json").write_text(json.dumps(results,indent=2))
+    return None if halt else results
+
+
+def save_bests(out, published, decisions):
+    """Keep accepted weights and their matching Adam outside the pruned PFSP pool."""
+    for j,name in enumerate(SIDES):
+        row = decisions[name]
+        if not row["promote"]:
+            continue
+        src = published/FILES[j]
+        opt = src.with_suffix(".bin.opt")
+        best = out/("best_"+FILES[j])
+        if not row["passed"] or digest(src) != row["sha256"]:
+            raise RuntimeError(f"refusing invalid {name} best")
+        for f in (src, opt):
+            dst = out/("best_"+f.name)
+            if f.exists():
+                tmp = dst.with_suffix(dst.suffix+".tmp")
+                shutil.copyfile(f, tmp)
+                tmp.replace(dst)
+            else:
+                dst.unlink(missing_ok=True)
+        metadata = dict(row, round=published.name, opt_sha256=digest(opt) if opt.exists() else None)
+        tmp = best.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(metadata,indent=2))
+        tmp.replace(best.with_suffix(".json"))
+        print(f"[BEST {name}] saved {best.name} gen={row['gen']}", flush=True)

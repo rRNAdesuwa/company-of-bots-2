@@ -229,6 +229,7 @@ int main(int argc, char **argv) {
     float target_kl = 0.0f, entropy_temp = 0.0f;
     bool delete_after = false;
     bool strict_gen = false;
+    int mixed_expert_eps = 0;
 
     for (int i = 1; i < argc; ++i) {
         if (!strcmp(argv[i], "--model") && i + 1 < argc) model_path = argv[++i];
@@ -247,9 +248,13 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--l2") && i + 1 < argc) l2_decay = (float)atof(argv[++i]);
         else if (!strcmp(argv[i], "--delete")) delete_after = true;
         else if (!strcmp(argv[i], "--strict-gen")) strict_gen = true;
+        else if (!strcmp(argv[i], "--mixed-expert-eps") && i+1 < argc) {
+            mixed_expert_eps = atoi(argv[++i]);
+            if (mixed_expert_eps <= 0) return 2;
+        }
         else { fprintf(stderr, "Invalid argument: %s\n", argv[i]); return 2; }
     }
-    if (!model_path || !traj_dir || epochs < 1 || !(lr > 0) || !isfinite(lr) ||
+    if ((mixed_expert_eps && !strict_gen) || !model_path || !traj_dir || epochs < 1 || !(lr > 0) || !isfinite(lr) ||
         !isfinite(entropy_temp) || entropy_temp < 0 || !isfinite(target_kl) || target_kl < 0 || target_kl >= max_kl ||
         !isfinite(ent_coef) || ent_coef < 0 || !isfinite(aux_coef) || !isfinite(l2_decay) ||
         !isfinite(lr_mult[0]+lr_mult[1]+lr_mult[2]+lr_mult[ACT_GATE]) || lr_mult[0]<0 || lr_mult[1]<0 || lr_mult[2]<0 || lr_mult[ACT_GATE]<0) {
@@ -315,6 +320,20 @@ int main(int argc, char **argv) {
         return 4;
     }
 
+    // A mixed update is opt-in. Never relabel the V4 source or weaken the
+    // generation/likelihood checks. GAE still terminates at each episode.
+    if (mixed_expert_eps) {
+        int expert = 0, pairs = 0;
+        for (int e = 0; e < n_eps; ++e) {
+            expert += eps[e].hdr.diff == 3;
+            pairs += eps[e].hdr.diff == GYM_SELFPLAY_DIFF;
+        }
+        if (expert != mixed_expert_eps || !pairs || expert+pairs != n_eps) {
+            fprintf(stderr, "Invalid mixed rollouts: expert=%d selfplay=%d total=%d\n", expert, pairs, n_eps);
+            return 5;
+        }
+        printf("[MIXED_ROLLOUT] expert=%d selfplay=%d\n", expert, pairs);
+    }
     // Aggregate telemetry + compute GAE advantages on Macro, map by t_sec to Micro/PT!
     int wins = 0, losses = 0, draws = 0;
     double sum_vp = 0, sum_sec = 0, sum_k = 0, sum_l = 0, sum_vk = 0;
@@ -336,8 +355,8 @@ int main(int argc, char **argv) {
             fprintf(stderr, "Expected generation %d, got %d in %s\n", model->generation, tr->hdr.model_gen, tr->path);
             return 5;
         }
-        if (strict_gen && (tr->hdr.magic != GYM_TRAJ_MAGIC || tr->hdr.diff != eps[0].hdr.diff)) {
-            fprintf(stderr,"Synchronous PPO requires V4 and a single difficulty: %s\n",tr->path);
+        if (strict_gen && (tr->hdr.magic != GYM_TRAJ_MAGIC || (!mixed_expert_eps && tr->hdr.diff != eps[0].hdr.diff))) {
+            fprintf(stderr,"Synchronous PPO requires V4 and a single difficulty unless explicitly mixed: %s\n",tr->path);
             return 5;
         }
         // V4 carries complete, outcome-dominated team returns. Check

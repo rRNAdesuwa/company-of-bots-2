@@ -144,8 +144,15 @@ def main() -> int:
     ap.add_argument("--history-size", type=int, default=8)
     ap.add_argument("--history-seed", type=int, default=42)
     ap.add_argument("--update-schedule", choices=("both","alternate"), default="both")
+    ap.add_argument("--expert-mix-workers", type=int, default=0,
+                    help="Even number of selfplay training workers split equally between both expert AI matchups")
     ap.add_argument("--anchor-every", type=int, default=0, help="Every N updates evaluate each policy vs expert AI")
-    ap.add_argument("--anchor-min-wins", type=int, default=0, help="Halt before publishing a candidate below this expert win count")
+    ap.add_argument("--anchor-eps-per-worker", type=int, default=1)
+    ap.add_argument("--anchor-min-wins", type=int, default=0, help="Minimum expert wins per faction")
+    ap.add_argument("--anchor-min-wins-soviet", type=int, help="Override the Soviet expert win floor")
+    ap.add_argument("--anchor-min-wins-german", type=int, help="Override the German expert win floor")
+    ap.add_argument("--anchor-rollback", action="store_true",
+                    help="Restore failing sides to their best accepted weights and Adam, or their initial weights")
     ap.add_argument("--duplex-mode", choices=["shadow"])
     ap.add_argument("--duplex-mja", type=Path)
     ap.add_argument("--duplex-input", type=Path, help="Local UTF-8 append-only inbox, one utterance per line")
@@ -191,13 +198,22 @@ def main() -> int:
         args.maps = ",".join(DEFAULT_MAPS) if pair else DEFAULT_MAPS[0]
     if args.batch_eps is None:
         args.batch_eps = args.workers * 2 if pair else 32
+    thresholds = [args.anchor_min_wins, args.anchor_min_wins_soviet, args.anchor_min_wins_german]
+    if (args.expert_mix_workers < 0 or args.expert_mix_workers % 2 or
+            (args.expert_mix_workers and (not pair or args.freeze or args.expert_mix_workers >= args.workers))):
+        ap.error("expert-mix-workers needs an even split and at least one selfplay training worker")
+    if (args.anchor_eps_per_worker < 1 or
+            any(n is not None and not 0 <= n <= args.workers * args.anchor_eps_per_worker for n in thresholds)
+            or ((args.anchor_rollback or args.anchor_eps_per_worker != 1 or any(thresholds))
+                and not args.anchor_every)
+            or (args.anchor_every and (not pair or args.freeze))):
+        ap.error("anchors require selfplay training, a positive interval and feasible win floors")
     if pair:
         if (not args.init_soviet or not args.init_german or args.init_model or args.faction
                 or args.sample_eval or args.german_1v1 or args.legacy_german_eval or args.tickets != 500
                 or not args.isolated_stage):
             ap.error("selfplay needs --init-soviet, --init-german, --reuse-archives and two standard 500-ticket slots")
         if (not 0 <= args.history_prob <= 1 or args.history_size < 1 or args.anchor_every < 0
-                or not 0 <= args.anchor_min_wins <= args.workers or (args.anchor_min_wins and not args.anchor_every)
                 or args.iters < 0 or args.epochs < 1 or not math.isfinite(args.lr) or args.lr <= 0
                 or not math.isfinite(args.ent) or args.ent < 0 or args.worker_offset < 0):
             ap.error("invalid selfplay, anchor or optimizer settings")
@@ -224,6 +240,9 @@ def main() -> int:
         ap.error("workers, batch-eps and eval-eps-per-worker must be positive")
     if args.sync_batches and (args.batch_eps % args.workers or args.batch_eps > 3 * args.workers):
         ap.error("sync-batches requires 1 to 3 episodes per worker and an equal split")
+    if args.expert_mix_workers and args.min_batch_wins > (
+            args.workers - args.expert_mix_workers // 2) * (args.batch_eps // args.workers):
+        ap.error("min-batch-wins exceeds the maximum trainable episodes per faction")
     if not 0 <= args.min_batch_wins <= args.batch_eps or (
         args.min_batch_wins and (args.mode not in ("train", "selfplay") or not args.sync_batches)
     ):

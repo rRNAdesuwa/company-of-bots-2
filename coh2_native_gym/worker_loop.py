@@ -184,7 +184,7 @@ def main() -> int:
 
     shadow = None
     os.environ.pop("COH2_GYM_SHADOW_QUEUE", None)
-    if os.getenv("COH2_GYM_DUPLEX_MJA"):
+    if args.faction == "soviet" and os.getenv("COH2_GYM_DUPLEX_MJA"):
         from duplex_live import Shadow
         inbox = os.getenv("COH2_GYM_DUPLEX_INPUT")
         output = args.run_dir if os.getenv("COH2_GYM_DUPLEX_SINGLE") else job_dir

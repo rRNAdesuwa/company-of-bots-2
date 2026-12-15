@@ -9,6 +9,13 @@ struct ExpertState {
 };
 inline ExpertState g_expert{};
 
+// Share the HQ recovery threshold with the reservation and order masks. A
+// Soviet 3/6 or 3/7 crew can otherwise wait at HQ with manpower and no queue
+// until the hold expires. Other profiles keep the original two-member cutoff.
+inline bool DepletedCrew(const GymOwnSquad& s) {
+    return s.models<=2 || (g_faction==COH2_FAC_SOVIET && g_diff==3 && s.models<=s.max_models/2);
+}
+
 // The reinforcement queue and actual headcount are independent. Time out if
 // a blocked squad cannot reinforce here (e.g. edge of the HQ radius).
 inline bool RecoverCrew(const GymObs& o, const GymOwnSquad& s, float d, bool emergency) {
@@ -22,8 +29,11 @@ inline bool RecoverCrew(const GymObs& o, const GymOwnSquad& s, float d, bool eme
         v.count=s.models;
         v.progress=o.t_sec;
     }
-    if (g_faction==COH2_FAC_GERMAN && g_diff==3 && o.bldg_eid[0])
-        return o.t_sec-v.start<60.f && (s.queue>0 || o.t_sec-v.progress<(s.models<=2 ? 36.f : 19.f));
+    // Use the existing extended grace period for a depleted Soviet squad or
+    // a live queue. Keep both timeouts, including for a stuck queue.
+    if (g_diff==3 && o.bldg_eid[0] &&
+        (g_faction==COH2_FAC_GERMAN || DepletedCrew(s) || s.queue>0))
+        return o.t_sec-v.start<60.f && (s.queue>0 || o.t_sec-v.progress<(DepletedCrew(s) ? 36.f : 19.f));
     return o.t_sec-v.start<50.f && (s.queue>0 || o.t_sec-v.progress<(s.models<=2 ? 26.f : 12.f));
 }
 

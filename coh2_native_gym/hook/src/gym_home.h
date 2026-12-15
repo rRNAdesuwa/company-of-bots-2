@@ -18,7 +18,8 @@ struct HomeStatus {
 
 inline HomeStatus ObserveHome(const GymObs& o) {
     HomeStatus a;
-    const bool ost = g_faction==COH2_FAC_GERMAN && g_diff==3;
+    // Both expert profiles observe the same perimeter around owned buildings.
+    const bool expert = g_diff==3;
     float severity = 0.f;
     for (int t=0; t<=4; ++t) {
         int id = o.bldg_eid[t];
@@ -58,11 +59,11 @@ inline HomeStatus ObserveHome(const GymObs& o) {
         for (const auto& b : o.buildings) if (b.eid)
             db = std::min(db, Dist2D(e.x,e.z,b.x,b.z));
         float score = db + 24.f*e.hp_frac - (e.sq_id == g_home.focus ? 14.f : 0.f);
-        if (e.is_veh && (d < 82.f || (ost ? db <= 60.f : db < 60.f) || (a.hit && db < 85.f))) {
+        if (e.is_veh && (d < 82.f || (expert ? db <= 60.f : db < 60.f) || (a.hit && db < 85.f))) {
             ++a.vehicleCount;
             if (score < bestVeh) { bestVeh = score; a.vehicle = i; }
         }
-        if (!e.is_veh && (d < 48.f || db < 38.f || (ost && db<=60.f) || (a.hit && db < 62.f)) && score < bestInf) {
+        if (!e.is_veh && (d < 48.f || db < 38.f || (expert && db<=60.f) || (a.hit && db < 62.f)) && score < bestInf) {
             bestInf = score;
             a.infantry = i;
         }
