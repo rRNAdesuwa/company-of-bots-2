@@ -50,6 +50,7 @@ def main() -> int:
 
     ap = argparse.ArgumentParser()
     ap.add_argument("--german-1v1", action="store_true")
+    ap.add_argument("--selfplay-german", type=Path)
     ap.add_argument("--worker-id", type=int, required=True)
     ap.add_argument("--worker-tag", type=str, default="train")
     ap.add_argument("--faction", choices=["soviet", "german"], required=True)
@@ -78,6 +79,15 @@ def main() -> int:
                 or os.getenv("COH2_GYM_LEGACY_EVAL") == "1"):
             ap.error("German 1v1 requires a private two-slot stage with standard resources")
         os.environ["COH2_GYM_GERMAN_1V1"] = "1"
+    os.environ.pop("COH2_GYM_SELFPLAY", None)
+    if args.selfplay_german:
+        if (args.faction != "soviet" or args.diff != 3 or args.tickets != 500
+                or not os.getenv("COH2_GYM_ARCHIVES") or os.getenv("COH2_GYM_LEGACY_EVAL")):
+            ap.error("selfplay requires isolated two-slot standard resources")
+        os.environ["COH2_GYM_SELFPLAY"] = "1"
+        os.environ["COH2_GYM_MODEL_GERMAN"] = str(args.selfplay_german.resolve(strict=True))
+        for side in ("soviet", "german"):
+            (args.traj_dir / side).mkdir(parents=True, exist_ok=True)
     with args.model.open("rb") as f:
         magic, fac, gen, _, n = struct.unpack("<16s4i", f.read(32))
     if (not magic.startswith(b"COH2LNNMOE_V1") or fac != int(args.faction == "german")
@@ -94,7 +104,8 @@ def main() -> int:
     args.traj_dir.mkdir(parents=True, exist_ok=True)
 
     scar_file = args.run_dir / f"scar_w{args.worker_id:02d}_{args.faction}_d{args.diff}.scar"
-    build_gym_scar(scar_file, own_faction=args.faction, opp_diff=args.diff, german_1v1=args.german_1v1)
+    build_gym_scar(scar_file, own_faction=args.faction, opp_diff=args.diff, german_1v1=args.german_1v1,
+                   selfplay=bool(args.selfplay_german))
 
     worker_root = WORKER_POOL_ROOT / f"{args.worker_tag}_w{args.worker_id:02d}"
     if os.getenv("COH2_GYM_ARCHIVES"):
@@ -152,7 +163,7 @@ def main() -> int:
     )
     adapter = PinnedNativeRuntimeAdapter(cfg)
     if use_human_vs_ai:
-        request = build_1v1_request(map_id=args.map, own_faction=args.faction, diff=args.diff, tickets=args.tickets, episode_timeout=600.0)
+        request = build_1v1_request(map_id=args.map, own_faction=args.faction, diff=1 if args.selfplay_german else args.diff, tickets=args.tickets, episode_timeout=600.0)
     else:
         req_opts = argparse.Namespace(
             map=args.map, tickets=args.tickets, speed=200.0, episodes=1,
@@ -171,7 +182,20 @@ def main() -> int:
     script_path = job_dir / "promoter_session.lua"
     script_path.write_text(_render_hosted_match_lua(request), encoding="utf-8", newline="\n")
 
-    session = adapter.launch(request, job_dir)
+    shadow = None
+    os.environ.pop("COH2_GYM_SHADOW_QUEUE", None)
+    if os.getenv("COH2_GYM_DUPLEX_MJA"):
+        from duplex_live import Shadow
+        inbox = os.getenv("COH2_GYM_DUPLEX_INPUT")
+        output = args.run_dir if os.getenv("COH2_GYM_DUPLEX_SINGLE") else job_dir
+        shadow = Shadow(os.environ["COH2_GYM_DUPLEX_MJA"], output/"duplex_live.jsonl",
+                        Path(inbox) if inbox else None)
+    try:
+        session = adapter.launch(request, job_dir)
+    except BaseException:
+        if shadow:
+            shadow.close()
+        raise
     results = []
     last_seq = None
     floor_mtime = None
@@ -208,7 +232,18 @@ def main() -> int:
             winner = None
             last_st = None
             tp0 = time.perf_counter()
+            checked = offset
             while time.perf_counter() - tp0 < args.ep_timeout:
+                if shadow and shadow.error:
+                    raise RuntimeError("shadow stream failed") from shadow.error
+                if args.selfplay_german and bridge_log.exists():
+                    with bridge_log.open("rb") as log:
+                        log.seek(checked)
+                        chunk = log.read()
+                        if b"FATAL_" in chunk or b" ERR:" in chunk:
+                            print(f"selfplay verification failed ep={ep}", flush=True)
+                            return 6
+                        checked = max(offset, log.tell() - 16)
                 if _STOP or args.stop_file.exists():
                     break
                 st = adapter.observer_status(session)
@@ -233,7 +268,13 @@ def main() -> int:
                 with bridge_log.open("rb") as log:
                     log.seek(offset)
                     fresh = log.read()
-                if committed in fresh:
+                if args.selfplay_german:
+                    if b"FATAL_" in fresh or b" ERR:" in fresh:
+                        return 6
+                    if (fresh.count(committed) == 2 and b"SELFPLAY_VERIFIED" in fresh
+                            and b"SELFPLAY_COMMIT" in fresh and b"OPP_AI_VERIFIED" not in fresh):
+                        break
+                elif committed in fresh:
                     break
                 time.sleep(0.05)
             else:
@@ -249,9 +290,12 @@ def main() -> int:
                 "won": won, "winner_team": winner, "own_team": own_team_1b, "tickers": tickers,
                 "boot_s": round(t_boot, 2), "match_s": round(t_match, 2),
             }
+            if args.selfplay_german:
+                rec.update(matchup="selfplay", diff=4, policy_profile=3)
             results.append(rec)
+            label = "SOV vs GER" if args.selfplay_german else f"{args.faction[:3].upper()} d={args.diff}"
             print(
-                f"[W{args.worker_id:02d} {args.faction[:3].upper()} d={args.diff} {args.map[:10]} ep={ep}] "
+                f"[W{args.worker_id:02d} {label} {args.map[:10]} ep={ep}] "
                 f"{'WIN' if won else 'LOSS'} vp={tickers} boot={t_boot:.1f}s match={t_match:.1f}s",
                 flush=True,
             )
@@ -267,6 +311,9 @@ def main() -> int:
         if os.getenv("COH2_GYM_ARCHIVES"):
             from isolated_stage import clean_private
             clean_private(worker_root)
+
+        if shadow:
+            shadow.close()
 
     if args.summary_out is not None:
         gym_ends = []

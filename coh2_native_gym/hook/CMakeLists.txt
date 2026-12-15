@@ -9,6 +9,7 @@ add_library(coh2_fastsim_bridge SHARED
     src/hook_util.cpp
     src/player_frame_history.cpp
     src/session_bootstrap.cpp
+    src/gym_second_seat.cpp
 )
 
 target_include_directories(coh2_fastsim_bridge PRIVATE src)

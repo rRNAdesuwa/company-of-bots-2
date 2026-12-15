@@ -19,8 +19,17 @@ extern "C" {
 #include "../../../coh2_sim_lab/coh2_lnn_moe.h"
 }
 #include "gym_traj.h"
+#include "gym_shadow.h"
 
+// The second selfplay seat is a separate compilation of the same policy.
+// No swapping of global state, maps, RNG, histories or output buffers on ticks.
+#ifdef GYM_SECOND_SEAT
+namespace gym_german {
+constexpr int kSeat = 1;
+#else
 namespace gym_engine {
+constexpr int kSeat = 0;
+#endif
 
 using LogFn = void (*)(const char*, ...);
 
@@ -202,9 +211,20 @@ inline void LoadConfigFromEnv() {
     }
 }
 
-inline void ResetEpisode() {
+inline bool ResetEpisode(bool pair = false) {
     LoadConfigFromEnv();
-    if (g_modelPath[0] != '\0') {
+    if (pair) {
+        if (kSeat && !GetEnvironmentVariableA("COH2_GYM_MODEL_GERMAN", g_modelPath, sizeof(g_modelPath)))
+            return false;
+        if (!g_trajDir[0] || !g_modelPath[0] || g_diff != 3 || !coh2_model_load(g_modelPath, &g_model)
+            || g_model.faction != kSeat) return false;
+        for (auto w : g_model.w) if (!std::isfinite(w)) return false;
+        g_faction = kSeat;
+        g_modelLoaded = true;
+        g_rngState ^= (kSeat ? 0x6A09E667F3BCC909ULL : 0ULL) ^ (uint64_t(g_episodeCounter+1)*0xD1342543DE82EF95ULL);
+        strcat_s(g_trajDir, sizeof(g_trajDir), kSeat ? "\\german" : "\\soviet");
+        if (g_log) g_log("SELFPLAY_MODEL slot=%d fac=%d gen=%d path=%s", kSeat+1,kSeat,g_model.generation,g_modelPath);
+    } else if (g_modelPath[0] != '\0') {
         Coh2LnnMoeModel tmp{};
         if (coh2_model_load(g_modelPath, &tmp)) {
             g_model = tmp;
@@ -274,10 +294,11 @@ inline void ResetEpisode() {
     const DWORD len = GetEnvironmentVariableA("COH2_GYM_TRACE_DIR", dir, sizeof(dir));
     if (len && len < sizeof(dir)) {
         char path[2200];
-        std::snprintf(path, sizeof(path), "%s\\w%02d_p%lu_e%d.trace", dir, g_workerId, GetCurrentProcessId(), g_episodeCounter);
+        std::snprintf(path, sizeof(path), "%s\\w%02d_p%lu_e%d%s.trace", dir, g_workerId, GetCurrentProcessId(), g_episodeCounter, pair ? (kSeat ? "_ger" : "_sov") : "");
         g_trace = _fsopen(path, "wb", _SH_DENYNO);
         if (g_trace) std::fprintf(g_trace, "V|%d|%d|%.3f|%.3f|%.3f|%.3f|%.2f\n", g_model.generation, g_explore, g_tMac, g_tMic, g_tPt, g_tGate, g_homeFuelBias);
     }
+    return true;
 }
 
 inline int SampleSoftmax(const float* logits, int n, float temp, bool explore, float* outLogp) {
@@ -408,11 +429,15 @@ inline void AttachOrderHistory(GymObs& o) {
     }
 }
 
+template<bool Pair = false, class Observer = gym_engine::NoShadow>
 inline std::string RunGymStep(const char* obsText) {
     GymObs o;
     if (!ParseObs(obsText, o)) return "";
 
-    if (!g_epActive || o.t_sec < g_lastStepSec - 1.0f || o.t_sec < 2.0f) {
+    if constexpr (Pair) {
+        // Only PairBegin may bind weights and reset history in a duel.
+        if (!g_epActive || !(o.t_sec > g_lastStepSec)) return "";
+    } else if (!g_epActive || o.t_sec < g_lastStepSec - 1.0f || o.t_sec < 2.0f) {
         ResetEpisode();
     }
     AttachOrderHistory(o);
@@ -436,7 +461,7 @@ inline std::string RunGymStep(const char* obsText) {
     // Credit confirmed outcomes to the decision which spent/reserved resources.
     // Do not pay for a request, an acknowledgement or a queue entry.
     auto credit = [&](int index, float amount) {
-        if (index >= 0 && index < static_cast<int>(g_macSteps.size())) {
+        if (!Pair && index >= 0 && index < static_cast<int>(g_macSteps.size())) {
             g_macSteps[index].reward += amount;
             g_epRewardSum += amount;
         }
@@ -513,8 +538,9 @@ inline std::string RunGymStep(const char* obsText) {
         // Net controlled VP-seconds, bounded even in a very long match.
         // Never pay for roster disappearance. Ticket deltas telescope to the final margin.
         float hold = std::clamp(g_holdReturn + (vpOwn - vpEn) * dt * 0.0002f, -0.45f, 0.45f);
-        const float stepReward = 1.4f * dVp / 500.0f + (hold - g_holdReturn) + economicBonus + home.delta;
-        g_holdReturn = hold;
+        // Selfplay team rewards use public VP deltas only, so each step is zero sum.
+        const float stepReward = 1.4f * dVp / 500.0f + (Pair ? 0.f : (hold - g_holdReturn) + economicBonus + home.delta);
+        g_holdReturn = Pair ? 0.f : hold;
         g_macSteps.back().reward += stepReward;
         g_epRewardSum += stepReward;
     }
@@ -603,7 +629,7 @@ inline std::string RunGymStep(const char* obsText) {
     macRec.t_sec = o.t_sec;
     macRec.chosen_ci = -1;
     // Account for any pre-first-tick VP change and initial home pressure once.
-    macRec.reward = g_macSteps.empty() ? 1.4f*dVp/500.f + home.delta : 0.f;
+    macRec.reward = g_macSteps.empty() ? 1.4f*dVp/500.f + (Pair ? 0.f : home.delta) : 0.f;
     g_epRewardSum += macRec.reward;
 
     float mout[MAC_OUT]{};
@@ -917,6 +943,7 @@ inline std::string RunGymStep(const char* obsText) {
     macRec.chosen_ci = chosenCi;
     const int decision = g_plan >= 0 ? g_planStep : static_cast<int>(g_macSteps.size());
     g_macSteps.push_back(macRec);
+    Observer::Begin(g_episodeCounter, int(g_macSteps.size()), macRec);
 
     // Emit chosen Macro command ONLY if affordable (if saveable won -> SAVE MP for tech/tank!)
     int busyBuilderId = 0;
@@ -1672,6 +1699,7 @@ inline std::string RunGymStep(const char* obsText) {
         micRec.chosen_ord = ord;
         const int microIndex = static_cast<int>(g_micSteps.size());
         g_micSteps.push_back(micRec);
+        Observer::Micro(micRec);
         if (ord > 3 && !(ost && u.is_team_weapon && ord==4)) {
             g_captureOrders.erase(s.sq_id);
             g_lastTargetPt.erase(s.sq_id);
@@ -1883,6 +1911,7 @@ if (ord>0 && s.sq_id==raidId) {
                 pci = SampleSoftmax(ptLogits, nPt, g_tPt, g_explore, &ptRec.logp_pt);
                 ptRec.chosen_ci = pci;
                 g_ptSteps.push_back(ptRec);
+                Observer::Point(ptRec);
             }
             if (pci >= 0) {
                 int pi = candPts[pci];
@@ -2058,12 +2087,13 @@ if (ord>0 && s.sq_id==raidId) {
         }
     }
     if (g_trace) std::fprintf(g_trace, "C|%d|%s\n", g_plan, g_cmdBuf.c_str());
+    Observer::Flush();
     return g_cmdBuf;
 }
 
-inline void FinishEpisode(int winnerTeam, int ownTeam, float ownVp, float oppVp, float gameSec,
-                          int bldgDone, int unitsDone, int cmdsOk, int cmdsFail) {
-    if (!g_epActive) return;
+inline bool FinishEpisode(int winnerTeam, int ownTeam, float ownVp, float oppVp, float gameSec,
+                          int bldgDone, int unitsDone, int cmdsOk, int cmdsFail, bool pair=false) {
+    if (!g_epActive) return false;
     g_epActive = false;
     if (g_trace) { std::fclose(g_trace); g_trace = nullptr; }
 
@@ -2075,7 +2105,7 @@ inline void FinishEpisode(int winnerTeam, int ownTeam, float ownVp, float oppVp,
     }
     // At 500 tickets even a defeat with +500 margin is <= -2.5 + 1.4 + .45 + .107.
     const float termReward = 2.5f * winSign + 1.4f * ((ownVp - oppVp) - (g_prevOwnVp - g_prevOppVp)) / 500.0f;
-    if (g_log) g_log("GYM_RETURN win=%.4f tickets=%.4f hold=%.4f other=%.4f base=%.4f",
+    if (g_log && !pair) g_log("GYM_RETURN win=%.4f tickets=%.4f hold=%.4f other=%.4f base=%.4f",
             2.5f*winSign, 1.4f*(ownVp-oppVp)/500.0f, g_holdReturn,
             g_epRewardSum - g_holdReturn - 1.4f*(g_prevOwnVp-g_prevOppVp)/500.0f
               + g_home.damageCost + g_home.pressure, -g_home.damageCost-g_home.pressure);
@@ -2098,13 +2128,13 @@ inline void FinishEpisode(int winnerTeam, int ownTeam, float ownVp, float oppVp,
               bldgDone, unitsDone, cmdsOk, cmdsFail, g_t3Sec, g_t4Sec, g_mtDone, g_epRewardSum);
     }
 
-    if (g_trajDir[0] == '\0') return;
+    if (g_trajDir[0] == '\0') return false;
     CreateDirectoryA(g_trajDir, nullptr);
 
     GymTrajHeader hdr{};
     hdr.magic      = GYM_TRAJ_MAGIC;
     hdr.faction    = g_faction;
-    hdr.diff       = g_diff;
+    hdr.diff       = pair ? GYM_SELFPLAY_DIFF : g_diff;
     hdr.winner     = winSign;
     hdr.own_vp     = ownVp;
     hdr.opp_vp     = oppVp;
@@ -2149,20 +2179,22 @@ inline void FinishEpisode(int winnerTeam, int ownTeam, float ownVp, float oppVp,
         if (std::fclose(f) != 0) ok = false;
         if (ok && MoveFileExA(tmpPath, finalPath, MOVEFILE_REPLACE_EXISTING)) {
             if (g_log) g_log("GYM_TRAJ_COMMIT ep=%d gen=%d", g_episodeCounter, g_model.generation);
-            return;
+            return true;
         }
         DeleteFileA(tmpPath);
     }
     if (g_log) g_log("GYM_TRAJ_ERROR ep=%d", g_episodeCounter);
+    return false;
 }
 
 // Lua 5.1 C-function: local cmds = Gym_Step(obs_str)
+template<class Observer = gym_engine::NoShadow>
 inline int Lua_GymStep(void* L) {
     auto toLStr = reinterpret_cast<LuaToLStringFn>(g_base + kLuaToLStringRva);
     auto pushLStr = reinterpret_cast<LuaPushLStringFn>(g_base + kLuaPushLStringRva);
     uint32_t len = 0;
     const char* obs = toLStr(L, 1, &len);
-    std::string cmds = RunGymStep(obs);
+    std::string cmds = RunGymStep<false,Observer>(obs);
     pushLStr(L, cmds.c_str(), cmds.size());
     return 1;
 }
@@ -2192,7 +2224,7 @@ inline int Lua_GymLog(void* L) {
     return 0;
 }
 
-inline bool RegisterLuaFunctions(uintptr_t base, uintptr_t luaState, LogFn logger) {
+inline bool RegisterLuaFunctions(uintptr_t base, uintptr_t luaState, LogFn logger, bool shadow=false) {
     g_base = base;
     g_log = logger;
     if (!base || !luaState) return false;
@@ -2200,7 +2232,7 @@ inline bool RegisterLuaFunctions(uintptr_t base, uintptr_t luaState, LogFn logge
     auto pushC = reinterpret_cast<LuaPushCClosureFn>(base + kLuaPushCClosureRva);
     auto setField = reinterpret_cast<LuaSetFieldFn>(base + kLuaSetFieldRva);
     void* L = reinterpret_cast<void*>(luaState);
-    pushC(L, &Lua_GymStep, 0);
+    pushC(L, shadow ? &Lua_GymStep<gym_engine::Shadow> : &Lua_GymStep<>, 0);
     setField(L, kLuaGlobalsIndex, "Gym_Step");
     pushC(L, &Lua_GymEnd, 0);
     setField(L, kLuaGlobalsIndex, "Gym_End");

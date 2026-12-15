@@ -65,6 +65,7 @@ def spawn_worker(
     temp_gate: float,
     summary_out: Path | None = None,
     german_1v1: bool = False,
+    selfplay_german: Path | None = None,
 ) -> subprocess.Popen:
     cmd = [
         sys.executable,
@@ -88,6 +89,8 @@ def spawn_worker(
         "--temp-pt", str(temp_pt),
         "--temp-gate", str(temp_gate),
     ]
+    if selfplay_german:
+        cmd += ["--selfplay-german", str(selfplay_german)]
     if german_1v1:
         cmd.append("--german-1v1")
     if summary_out is not None:
@@ -126,22 +129,34 @@ def main() -> int:
     signal.signal(signal.SIGINT, _on_signal)
 
     ap = argparse.ArgumentParser()
-    ap.add_argument("--mode", choices=["train", "eval"], default="train")
-    ap.add_argument("--faction", choices=["soviet", "german"], required=True)
+    ap.add_argument("--mode", choices=["train", "eval", "selfplay"], default="train")
+    ap.add_argument("--faction", choices=["soviet", "german"])
     ap.add_argument("--diff", type=int, choices=range(4), default=2, help="0=Easy, 1=Standard, 2=Hard, 3=Expert")
     ap.add_argument("--german-1v1", action="store_true",
                     help="Two slots, local German player vs Soviet AI. Requires --reuse-archives")
     ap.add_argument("--legacy-german-eval", action="store_true",
                     help="Reproduce the historical symmetric AI-slot resource rates for frozen comparisons only")
-    ap.add_argument("--init-model", type=Path, required=True)
+    ap.add_argument("--init-model", type=Path)
+    ap.add_argument("--init-soviet", type=Path)
+    ap.add_argument("--init-german", type=Path)
+    ap.add_argument("--freeze", action="store_true", help="Deterministic selfplay, no PPO")
+    ap.add_argument("--history-prob", type=float, default=.25, help="PFSP fraction of workers after the first batch")
+    ap.add_argument("--history-size", type=int, default=8)
+    ap.add_argument("--history-seed", type=int, default=42)
+    ap.add_argument("--update-schedule", choices=("both","alternate"), default="both")
+    ap.add_argument("--anchor-every", type=int, default=0, help="Every N updates evaluate each policy vs expert AI")
+    ap.add_argument("--anchor-min-wins", type=int, default=0, help="Halt before publishing a candidate below this expert win count")
+    ap.add_argument("--duplex-mode", choices=["shadow"])
+    ap.add_argument("--duplex-mja", type=Path)
+    ap.add_argument("--duplex-input", type=Path, help="Local UTF-8 append-only inbox, one utterance per line")
     ap.add_argument("--out-dir", type=Path, required=True)
     ap.add_argument("--workers", type=int, default=8)
     ap.add_argument("--worker-offset", type=int, default=0)
     ap.add_argument("--worker-tag", type=str, default="train")
-    ap.add_argument("--maps", type=str, default="across_the_rhine_2v2")
+    ap.add_argument("--maps", type=str)
     ap.add_argument("--tickets", type=int, default=500)
     ap.add_argument("--burst", type=int, choices=[8], default=8)
-    ap.add_argument("--batch-eps", type=int, default=32)
+    ap.add_argument("--batch-eps", type=int)
     ap.add_argument("--sync-batches", action="store_true", help="Equal completed games per worker and no generation lag")
     ap.add_argument("--min-batch-wins", type=int, default=0,
                     help="Stop before PPO if the complete synchronous batch has fewer wins (0 disables)")
@@ -169,7 +184,36 @@ def main() -> int:
     ap.add_argument("--temp-gate", type=float, default=0.35)
     ap.add_argument("--stagger-s", type=float, default=2.5)
     args = ap.parse_args()
-    os.environ.pop("COH2_GYM_LEGACY_EVAL", None)
+    for key in ("SELFPLAY", "SHADOW_QUEUE", "DUPLEX_SINGLE", "DUPLEX_MJA", "DUPLEX_INPUT", "LEGACY_EVAL"):
+        os.environ.pop("COH2_GYM_" + key, None)
+    pair = args.mode == "selfplay"
+    if args.maps is None:
+        args.maps = ",".join(DEFAULT_MAPS) if pair else DEFAULT_MAPS[0]
+    if args.batch_eps is None:
+        args.batch_eps = args.workers * 2 if pair else 32
+    if pair:
+        if (not args.init_soviet or not args.init_german or args.init_model or args.faction
+                or args.sample_eval or args.german_1v1 or args.legacy_german_eval or args.tickets != 500
+                or not args.isolated_stage):
+            ap.error("selfplay needs --init-soviet, --init-german, --reuse-archives and two standard 500-ticket slots")
+        if (not 0 <= args.history_prob <= 1 or args.history_size < 1 or args.anchor_every < 0
+                or not 0 <= args.anchor_min_wins <= args.workers or (args.anchor_min_wins and not args.anchor_every)
+                or args.iters < 0 or args.epochs < 1 or not math.isfinite(args.lr) or args.lr <= 0
+                or not math.isfinite(args.ent) or args.ent < 0 or args.worker_offset < 0):
+            ap.error("invalid selfplay, anchor or optimizer settings")
+        args.faction, args.diff, args.sync_batches = "soviet", 3, not args.freeze
+    elif (not args.init_model or not args.faction or args.init_german or args.init_soviet
+          or args.freeze or args.anchor_every or args.anchor_min_wins):
+        ap.error("train/eval require --init-model and --faction without selfplay options")
+    if args.duplex_mode or args.duplex_mja or args.duplex_input:
+        if (not args.duplex_mode or not args.duplex_mja or args.faction != "soviet"
+                or not args.duplex_mja.is_file()):
+            ap.error("Phase 3 requires --duplex-mja FILE --duplex-mode shadow on the Soviet policy")
+        os.environ["COH2_GYM_DUPLEX_MJA"] = str(args.duplex_mja.resolve())
+        if args.workers == 1:
+            os.environ["COH2_GYM_DUPLEX_SINGLE"] = "1"
+        if args.duplex_input:
+            os.environ["COH2_GYM_DUPLEX_INPUT"] = str(args.duplex_input.resolve())
     if args.german_1v1 and (args.faction != "german" or not args.isolated_stage or args.legacy_german_eval):
         ap.error("--german-1v1 requires isolated German workers without legacy resource rates")
     if args.legacy_german_eval:
@@ -181,7 +225,7 @@ def main() -> int:
     if args.sync_batches and (args.batch_eps % args.workers or args.batch_eps > 3 * args.workers):
         ap.error("sync-batches requires 1 to 3 episodes per worker and an equal split")
     if not 0 <= args.min_batch_wins <= args.batch_eps or (
-        args.min_batch_wins and (args.mode != "train" or not args.sync_batches)
+        args.min_batch_wins and (args.mode not in ("train", "selfplay") or not args.sync_batches)
     ):
         ap.error("min-batch-wins must be 0 or a valid synchronous training batch threshold")
     if not all(math.isfinite(t) and t >= 0 for t in (
@@ -200,6 +244,9 @@ def main() -> int:
     if args.isolated_stage:
         from isolated_stage import private_archive_pool
         with private_archive_pool(human=args.faction == "soviet" or args.german_1v1):
+            if pair:
+                import selfplay
+                return selfplay.run(args, sys.modules[__name__])
             return run(args)
     return run(args)
 

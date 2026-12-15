@@ -13,6 +13,7 @@ extern "C" {
 #define GYM_TRAJ_MAGIC_V3 0x47594D33u
 /* V4: both factions use VP returns. Only Soviet point residuals are scaled. */
 #define GYM_TRAJ_MAGIC 0x47594D34u
+#define GYM_SELFPLAY_DIFF 4  /* matchup tag only. Neither seat runs an AI. */
 #define GYM_SOV_PT_SCALE 0.40f
 #define GYM_MAX_MAC_CANDS 20
 #define GYM_MAX_PT_CANDS  20
@@ -25,7 +26,7 @@ extern "C" {
 typedef struct {
     uint32_t magic;
     int32_t  faction;      /* 0=soviet, 1=german */
-    int32_t  diff;         /* 0=easy, 1=std, 2=hard, 3=expert */
+    int32_t  diff;         /* 0=easy, 1=std, 2=hard, 3=expert, 4=selfplay */
     int32_t  winner;       /* +1 own win, -1 own loss, 0 draw */
     float    own_vp;
     float    opp_vp;

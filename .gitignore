@@ -83,6 +83,7 @@ __pycache__/
 /coh2_sim_lab/v51*_exp/
 
 # --- Real-CoH2 Native Gym runtime, build & checkpoint outputs ---
+/coh2_native_gym/.gym_pool_*/
 /coh2_native_gym/checkpoints_*/
 /coh2_native_gym/eval_*/
 /coh2_native_gym/workers/

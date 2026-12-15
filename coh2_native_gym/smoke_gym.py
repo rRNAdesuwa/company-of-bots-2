@@ -106,7 +106,7 @@ MAP_SCENARIOS = {
 }
 
 
-def build_gym_scar(out_path: Path, own_faction: str, opp_diff: int, *, german_1v1: bool = False) -> Path:
+def build_gym_scar(out_path: Path, own_faction: str, opp_diff: int, *, german_1v1: bool = False, selfplay: bool = False) -> Path:
     base = BASE_SCAR.read_text(encoding="utf-8")
     old_poll = "Rule_AddInterval(PromoterCapability_CommandBridge_Poll, 0.1, 1000)"
     old_stat = "Rule_AddInterval(PromoterCapability_WriteSessionStatus, 0.1, 1000)"
@@ -169,6 +169,24 @@ def build_gym_scar(out_path: Path, own_faction: str, opp_diff: int, *, german_1v
     header = f'GYM_OWN_FACTION = "{own_faction}"\nGYM_OPP_DIFF = {int(opp_diff)}\n'
     if own_faction == "soviet" or german_1v1:
         header += "GYM_TWO_SLOT = true\n"
+    if selfplay:
+        if own_faction != "soviet" or german_1v1 or opp_diff != 3:
+            raise ValueError("selfplay requires a Soviet host and both d3 policies")
+        # Disable both controllers at SCAR startup, before the delayed Gym_Init.
+        # Keep the real slot origin and difficulty visible in observer telemetry.
+        enable = 'local enabled = requested.controller == "computer"'
+        poll = "Rule_AddInterval(PromoterCapability_CommandBridge_Poll, 5.0, 1000)"
+        if base.count(enable) != 1 or base.count(poll) != 1:
+            raise ValueError("unknown session initializer")
+        startup = "pcall(AI_Enable, player, enabled)"
+        if base.count(startup) != 1:
+            raise ValueError("unknown AI startup")
+        base = base.replace(enable, "local enabled = false").replace(poll, "")
+        base = base.replace(startup, """AI_Enable(player, false)
+                if AI_IsEnabled(player) ~= false then error("FATAL_SELFPLAY_START") end
+                GYM_DISABLED_AT_START = GYM_DISABLED_AT_START or {}
+                GYM_DISABLED_AT_START[Player_GetID(player)] = true""")
+        header += "GYM_SELFPLAY = true\n"
     if os.getenv("COH2_GYM_TRACE_DIR"):
         header += "GYM_AUDIT = true\n"
     ext = GYM_EXT_SCAR.read_text(encoding="utf-8")

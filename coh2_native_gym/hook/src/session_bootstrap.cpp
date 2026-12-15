@@ -1,7 +1,7 @@
 #include "staged_two_ai_roster_v89.h"
 #include "session_bootstrap.h"
 #ifdef COH2_FASTSIM_ENABLE
-#include "gym_engine.h"
+#include "gym_selfplay.h"
 #endif
 #ifdef COH2AILAB_BOOTSTRAP_PAUSE_READONLY_TRACE
 #include "bootstrap_pause_observation.h"
@@ -1131,7 +1131,7 @@ void TickBootstrapOnConfiguredThread() {
                      static_cast<unsigned long>(GetCurrentThreadId()));
         }
 #ifdef COH2_FASTSIM_ENABLE
-        gym_engine::RegisterLuaFunctions(base, scarLua, g_logger);
+        gym_engine::RegisterGym(base, scarLua, g_logger);
 #endif
         doFrontendString(g_scarScript);
         if (UseLocalBattleParty()) {

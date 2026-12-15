@@ -69,7 +69,10 @@ for fac, tbl in pairs(GYM_UNITS) do
     end
 end
 
-GYM_STATE = {
+-- Each closure owns all retry timers, command targets, counters and engine groups.
+-- Only immutable blueprint tables and public match status are shared.
+local function Gym_NewSlot(GYM_OWN_FACTION, suffix)
+local GYM_STATE = {
     initialized = false,
     ended = false,
     own_player = nil,
@@ -141,7 +144,7 @@ local function Gym_SafeSquadHasUpg(sq, name)
 end
 
 local function Gym_EmitLog(msg)
-    if Gym_Log ~= nil then pcall(Gym_Log, tostring(msg)) end
+    if Gym_Log ~= nil then pcall(Gym_Log, suffix .. tostring(msg)) end
 end
 
 local function Gym_FindPlayers()
@@ -163,7 +166,7 @@ end
 
 local function Gym_CacheMapPoints()
     GYM_STATE.points = {}
-    local eg = EGroup_CreateIfNotFound("__gym_all_pts")
+    local eg = EGroup_CreateIfNotFound("__gym_all_pts" .. suffix)
     EGroup_Clear(eg)
     World_GetStrategyPoints(eg, true)
     local n = EGroup_CountSpawned(eg)
@@ -345,9 +348,9 @@ end
 
 local function Gym_ExecCommands(cmdStr, own_p, opp_p, ownSqMap, ownEntMap, enSqMap, ptEntMap)
     if cmdStr == nil or cmdStr == "" then return end
-    local sg = SGroup_CreateIfNotFound("__gym_cmd_sg")
-    local sg2 = SGroup_CreateIfNotFound("__gym_cmd_sg2")
-    local eg = EGroup_CreateIfNotFound("__gym_cmd_eg")
+    local sg = SGroup_CreateIfNotFound("__gym_cmd_sg" .. suffix)
+    local sg2 = SGroup_CreateIfNotFound("__gym_cmd_sg2" .. suffix)
+    local eg = EGroup_CreateIfNotFound("__gym_cmd_eg" .. suffix)
     local btbl = GYM_BLDGS[GYM_OWN_FACTION]
     local utbl = GYM_UNITS[GYM_OWN_FACTION]
 
@@ -621,7 +624,7 @@ local function Gym_ExecCommands(cmdStr, own_p, opp_p, ownSqMap, ownEntMap, enSqM
     end
 end
 
-function Gym_CheckAndNotifyEnd()
+local function CheckEnd()
     if GYM_STATE.ended or not GYM_STATE.initialized then return end
     local wt = PROMOTER_CAPABILITY_SESSION_WINNER -- 0-based (0 or 1) from retail VPTicker/Annihilate
     local ovp, evp = 500, 500
@@ -637,7 +640,7 @@ function Gym_CheckAndNotifyEnd()
     end
     if wt ~= nil then
         GYM_STATE.ended = true
-        if Gym_End ~= nil then
+        if GYM_SELFPLAY or Gym_End ~= nil then
             local bldgCnt = 0
             local eg = Player_GetEntities(GYM_STATE.own_player)
             local btbl = GYM_BLDGS[GYM_OWN_FACTION]
@@ -655,6 +658,7 @@ function Gym_CheckAndNotifyEnd()
                 tonumber(wt) or -1, ownT, ovp, evp, World_GetGameTime(),
                 GYM_STATE.total_built, GYM_STATE.units_done, GYM_STATE.cmds_ok, GYM_STATE.cmds_fail)
             Gym_EmitLog(string.format("BUILD_TOTAL completed=%d surviving=%d",GYM_STATE.total_built,bldgCnt))
+            if GYM_SELFPLAY then return payload end
             pcall(Gym_End, payload)
         end
     end
@@ -667,16 +671,17 @@ local function Gym_IsAirObject(name)
         name == "stuka_incendiary_bomb_squad" or string.find(name, "airstrike", 1, true) ~= nil)
 end
 
-function Gym_Tick()
+local function Tick()
     if not GYM_STATE.initialized or GYM_STATE.ended then return end
-    Gym_CheckAndNotifyEnd()
-    if GYM_STATE.ended then return end
-    if Gym_Step == nil then return end
+    if not GYM_SELFPLAY then
+        CheckEnd()
+        if GYM_STATE.ended or Gym_Step == nil then return end
+    end
 
     local own_p = GYM_STATE.own_player
     local opp_p = GYM_STATE.opp_player
     -- Enforce strict model control on own_p (built-in AI OFF)
-    pcall(AI_Enable, own_p, false)
+    if not GYM_SELFPLAY then pcall(AI_Enable, own_p, false) end
 
     local tSec = World_GetGameTime()
     local mp = Player_GetResource(own_p, RT_Manpower)
@@ -820,7 +825,7 @@ function Gym_Tick()
     local curOwnAlive = {}
     local sLines = {}
     local ownMap = GYM_UNIT_NAME_TO_IDX[GYM_OWN_FACTION]
-    local qSg = SGroup_CreateIfNotFound("__gym_q_sg")
+    local qSg = SGroup_CreateIfNotFound("__gym_q_sg" .. suffix)
     local sgOwn = Player_GetSquads(own_p)
     for i = 1, SGroup_CountSpawned(sgOwn) do
         local sq = SGroup_GetSpawnedSquadAt(sgOwn, i)
@@ -921,7 +926,14 @@ function Gym_Tick()
     local sgOpp = Player_GetSquads(opp_p)
     for i = 1, SGroup_CountSpawned(sgOpp) do
         local esq = SGroup_GetSpawnedSquadAt(sgOpp, i)
-        if esq ~= nil then
+        -- In a duel even the ID, type and existence of a hidden squad are
+        -- excluded from history. Never treat leaving sight as a kill.
+        local seeOk, canSee = false, false
+        if esq ~= nil then seeOk, canSee = pcall(Player_CanSeeSquad, own_p, esq, ANY) end
+        if GYM_SELFPLAY and seeOk and canSee then
+            seeOk, canSee = pcall(Player_CanSeePosition, own_p, Squad_GetPosition(esq))
+        end
+        if esq ~= nil and (not GYM_SELFPLAY or (seeOk and canSee == true)) then
             local sid = Squad_GetGameID(esq)
             local short = Gym_ShortBP(Squad_GetBlueprint(esq))
             local uidx = oppMap[short] or -1
@@ -942,8 +954,8 @@ function Gym_Tick()
                 end
             end
             if GYM_OPP_DIFF==3 and (short=="brummbar_squad_mp" or short=="isu-152_mp" or short=="is-2_mp") then isVeh=1 end
-            curOppAlive[sid] = isVeh
-            do
+            if not GYM_SELFPLAY then
+                curOppAlive[sid] = isVeh
                 if GYM_STATE.seen_opp_sq[sid] and GYM_STATE.prev_opp_alive[sid] == nil then
                     if GYM_AUDIT then Gym_EmitLog(string.format("RETURN_OPP t=%.1f sid=%d bp=%s", tSec,sid,short)) end
                     local prior = GYM_STATE.counted_exits[sid]
@@ -955,7 +967,6 @@ function Gym_Tick()
                 end
                 GYM_STATE.seen_opp_sq[sid] = short
             end
-            local seeOk, canSee = pcall(Player_CanSeeSquad, own_p, esq, ANY)
             if seeOk and canSee and not Gym_IsAirObject(short) then
                 if not GYM_STATE.visible_opp[sid] then
                     GYM_STATE.visible_opp[sid] = true
@@ -1004,7 +1015,12 @@ function Gym_Tick()
                     local pidOk, pid = pcall(Player_GetID, owner)
                     if pidOk and pid ~= nil then
                         if pid == ownPid then ownIdx = 0
-                        elseif pid == oppPid then ownIdx = 1 end
+                        elseif pid == oppPid then
+                            -- Victory stars are public. Hide enemy economic ownership in fog.
+                            if not GYM_SELFPLAY or pt.kind == 3 or Player_CanSeePosition(own_p, Entity_GetPosition(pt.ent)) then
+                                ownIdx = 1
+                            end
+                        end
                     end
                 end
             end
@@ -1069,6 +1085,12 @@ function Gym_Tick()
     for _, l in ipairs(eLines) do table.insert(parts, l) end
     local obsStr = table.concat(parts, "\n")
 
+    if GYM_SELFPLAY then
+        -- Both immutable observations and both policy calls precede either dispatch.
+        return obsStr, function(cmd)
+            Gym_ExecCommands(cmd, own_p, opp_p, ownSqMap, ownEntMap, enSqMap, ptEntMap)
+        end
+    end
     local callOk, cmdStr = pcall(Gym_Step, obsStr)
     if not callOk then
         Gym_EmitLog("Gym_Step ERR: " .. tostring(cmdStr))
@@ -1078,12 +1100,12 @@ function Gym_Tick()
     end
 end
 
-function Gym_TickSafe()
-    local ok, err = pcall(Gym_Tick)
+local function TickSafe()
+    local ok, err = pcall(Tick)
     if not ok then Gym_EmitLog("Gym_Tick ERR: " .. tostring(err)) end
 end
 
-function Gym_Init()
+local function Init()
     if GYM_STATE.initialized then return end
     local own_p, opp_p = Gym_FindPlayers()
     if own_p == nil or opp_p == nil then
@@ -1094,6 +1116,14 @@ function Gym_Init()
     GYM_STATE.opp_player = opp_p
     GYM_STATE.own_team = tonumber(Player_GetTeam(own_p)) or 0
     GYM_STATE.own_hq_pos = Gym_FindHqPos(own_p)
+    if GYM_SELFPLAY then
+        -- Orient by the map centre, never query an unseen enemy base.
+        local home = GYM_STATE.own_hq_pos
+        GYM_STATE.opp_hq_pos = {x=-home.x,z=-home.z}
+        Gym_CacheMapPoints()
+        GYM_STATE.initialized = true
+        return own_p
+    end
     GYM_STATE.opp_hq_pos = Gym_FindHqPos(opp_p)
     Gym_CacheMapPoints()
 
@@ -1166,4 +1196,85 @@ function Gym_Init()
     GYM_STATE.initialized = true
     Rule_AddInterval(Gym_TickSafe, 1.5)
     Rule_AddInterval(Gym_CheckAndNotifyEnd, 2.0)
+end
+return {init=Init, tick=Tick, safe=TickSafe, finish=CheckEnd}
+end
+
+if not GYM_SELFPLAY then
+    local single = Gym_NewSlot(GYM_OWN_FACTION, "")
+    Gym_Init, Gym_TickSafe, Gym_CheckAndNotifyEnd = single.init, single.safe, single.finish
+else
+    local a, b = Gym_NewSlot("soviet", " SOV "), Gym_NewSlot("german", " GER ")
+    local sov, ger, ready
+    local function Controllers()
+        local x,y = AI_IsEnabled(sov),AI_IsEnabled(ger)
+        if x ~= false or y ~= false then
+            error("FATAL_SELFPLAY_AI")
+        end
+        return string.format("%d|%d|%d|%d",Player_GetID(sov),Player_GetID(ger),x and 1 or 0,y and 1 or 0)
+    end
+    local function Finish()
+        if not ready then return end
+        local ids = Controllers()
+        local x = a.finish()
+        if x then
+            ready = false
+            local y = b.finish()
+            if not y or Gym_PairEnd(ids, x, y) ~= "OK" then error("FATAL_SELFPLAY_END") end
+        end
+    end
+    local function Step()
+        Finish()
+        if not ready then return end
+        local x, dispatchA = a.tick()
+        local y, dispatchB = b.tick()
+        local u,v = Gym_PairStep(Controllers(), x, y)
+        if not u or not v then error("FATAL_SELFPLAY_STEP") end
+        dispatchA(u)
+        dispatchB(v)
+    end
+    function Gym_CheckAndNotifyEnd()
+        local ok,err = pcall(Finish)
+        if not ok then ready=false; Gym_Log("FATAL_SELFPLAY_END " .. tostring(err)) end
+    end
+    function Gym_TickSafe()
+        if not ready then return end
+        local ok,err = pcall(Step)
+        if not ok then ready=false; Gym_Log("FATAL_SELFPLAY_TICK " .. tostring(err)) end
+    end
+    function Gym_Init()
+        if ready then return end
+        sov,ger = a.init(),b.init()
+        if World_GetPlayerCount() ~= 2 or not sov or not ger
+           or not GYM_DISABLED_AT_START or not GYM_DISABLED_AT_START[Player_GetID(sov)]
+           or not GYM_DISABLED_AT_START[Player_GetID(ger)]
+           or Player_GetTeam(sov) ~= 0 or Player_GetTeam(ger) ~= 1
+           or Player_IsHuman(sov) ~= true or Player_IsHuman(ger) ~= false
+           or AI_IsAIPlayer(ger) ~= true then error("FATAL_SELFPLAY_ROSTER") end
+        local ids = Controllers()
+        local f0,f1 = Player_GetResourceRate(sov,RT_Fuel)*60,Player_GetResourceRate(ger,RT_Fuel)*60
+        local d0,d1 = AI_GetDifficulty(sov),AI_GetDifficulty(ger)
+        local t0,t1 = VPTicker_GetTeamTickers(0),VPTicker_GetTeamTickers(1)
+        local proof = string.format("%s|%d|%d|%.4f|%.4f|%d|%d",ids,d0,d1,f0,f1,t0,t1)
+        Gym_Log("SELFPLAY_OPEN " .. proof .. " resources=" .. tostring(PROMOTER_CAPABILITY_SESSION_STARTING_RESOURCES)
+            .. " fog=" .. tostring(PROMOTER_CAPABILITY_SESSION_FOG_OF_WAR))
+        if d0~=0 or d1~=1 or math.abs(f0-4)>0.02 or math.abs(f1-4)>0.02
+           or t0~=500 or t1~=500 or PROMOTER_CAPABILITY_SESSION_STARTING_RESOURCES~="standard"
+           or PROMOTER_CAPABILITY_SESSION_FOG_OF_WAR~="standard" then error("FATAL_SELFPLAY_RATES") end
+        -- Both perspectives must have an actual blind spot at spawn.
+        for _, pair in ipairs({{sov,ger},{ger,sov}}) do
+            local sg = Player_GetSquads(pair[2])
+            if SGroup_CountSpawned(sg)<1 then error("FATAL_SELFPLAY_SPAWN") end
+            local sq = SGroup_GetSpawnedSquadAt(sg,1)
+            if Player_CanSeeSquad(pair[1],sq,ANY) ~= false
+               or Player_CanSeePosition(pair[1],Squad_GetPosition(sq)) ~= false then
+                error("FATAL_SELFPLAY_FOG " .. tostring(Player_GetID(pair[1])))
+            end
+        end
+        if Gym_PairBegin(proof) ~= "OK" then error("FATAL_SELFPLAY_NATIVE") end
+        Gym_Log("SELFPLAY_VERIFIED slots=soviet,german ai=false,false resources=1.0,1.0 fog=standard blind=2")
+        ready=true
+        Rule_AddInterval(Gym_TickSafe,1.5)
+        Rule_AddInterval(Gym_CheckAndNotifyEnd,2.0)
+    end
 end
