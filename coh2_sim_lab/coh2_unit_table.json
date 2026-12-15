@@ -13,7 +13,8 @@
           "build_sec": 90.0,
           "hp": 3000.0,
           "phase_mp": 0.0,
-          "phase_fuel": 0.0
+          "phase_fuel": 0.0,
+          "phase_sec": 0.0
         },
         {
           "name": "T1",
@@ -25,7 +26,8 @@
           "build_sec": 48.0,
           "hp": 1500.0,
           "phase_mp": 0.0,
-          "phase_fuel": 0.0
+          "phase_fuel": 0.0,
+          "phase_sec": 0.0
         },
         {
           "name": "T2",
@@ -37,7 +39,8 @@
           "build_sec": 80.0,
           "hp": 1500.0,
           "phase_mp": 0.0,
-          "phase_fuel": 0.0
+          "phase_fuel": 0.0,
+          "phase_sec": 0.0
         },
         {
           "name": "T3",
@@ -49,7 +52,8 @@
           "build_sec": 170.0,
           "hp": 2000.0,
           "phase_mp": 0.0,
-          "phase_fuel": 0.0
+          "phase_fuel": 0.0,
+          "phase_sec": 0.0
         },
         {
           "name": "T4",
@@ -61,7 +65,8 @@
           "build_sec": 150.0,
           "hp": 2000.0,
           "phase_mp": 0.0,
-          "phase_fuel": 0.0
+          "phase_fuel": 0.0,
+          "phase_sec": 0.0
         }
       ],
       "units": [
@@ -71,6 +76,7 @@
           "symbol": "sbps:104",
           "callin_symbol": "",
           "req_bldg": 0,
+          "req_tier": 0,
           "role": 0,
           "abil": 1,
           "req_cp": 0,
@@ -117,6 +123,7 @@
           "symbol": "sbps:108",
           "callin_symbol": "",
           "req_bldg": 0,
+          "req_tier": 0,
           "role": 1,
           "abil": 2,
           "req_cp": 0,
@@ -163,6 +170,7 @@
           "symbol": "sbps:141",
           "callin_symbol": "",
           "req_bldg": 1,
+          "req_tier": 1,
           "role": 1,
           "abil": 3,
           "req_cp": 0,
@@ -209,6 +217,7 @@
           "symbol": "sbps:170",
           "callin_symbol": "",
           "req_bldg": 1,
+          "req_tier": 1,
           "role": 5,
           "abil": 0,
           "req_cp": 0,
@@ -255,6 +264,7 @@
           "symbol": "sbps:134",
           "callin_symbol": "",
           "req_bldg": 1,
+          "req_tier": 1,
           "role": 1,
           "abil": 0,
           "req_cp": 0,
@@ -301,6 +311,7 @@
           "symbol": "sbps:112",
           "callin_symbol": "",
           "req_bldg": 2,
+          "req_tier": 2,
           "role": 2,
           "abil": 0,
           "req_cp": 0,
@@ -347,6 +358,7 @@
           "symbol": "sbps:116",
           "callin_symbol": "",
           "req_bldg": 2,
+          "req_tier": 2,
           "role": 3,
           "abil": 4,
           "req_cp": 0,
@@ -393,6 +405,7 @@
           "symbol": "sbps:176",
           "callin_symbol": "",
           "req_bldg": 2,
+          "req_tier": 2,
           "role": 4,
           "abil": 4,
           "req_cp": 0,
@@ -439,6 +452,7 @@
           "symbol": "sbps:182",
           "callin_symbol": "",
           "req_bldg": 3,
+          "req_tier": 3,
           "role": 5,
           "abil": 0,
           "req_cp": 0,
@@ -485,6 +499,7 @@
           "symbol": "sbps:178",
           "callin_symbol": "",
           "req_bldg": 3,
+          "req_tier": 3,
           "role": 7,
           "abil": 4,
           "req_cp": 0,
@@ -531,6 +546,7 @@
           "symbol": "sbps:184",
           "callin_symbol": "",
           "req_bldg": 4,
+          "req_tier": 4,
           "role": 6,
           "abil": 5,
           "req_cp": 0,
@@ -577,6 +593,7 @@
           "symbol": "sbps:180",
           "callin_symbol": "",
           "req_bldg": 4,
+          "req_tier": 4,
           "role": 7,
           "abil": 0,
           "req_cp": 0,
@@ -623,6 +640,7 @@
           "symbol": "sbps:139",
           "callin_symbol": "abilities:351",
           "req_bldg": 0,
+          "req_tier": 0,
           "role": 1,
           "abil": 3,
           "req_cp": 2,
@@ -669,6 +687,7 @@
           "symbol": "sbps:114",
           "callin_symbol": "abilities:346",
           "req_bldg": 0,
+          "req_tier": 0,
           "role": 3,
           "abil": 4,
           "req_cp": 2,
@@ -692,7 +711,7 @@
           "is_team_weapon": 1,
           "weapons_firing": 1,
           "weapon_name": "hm_38_120mm_mortar_mp",
-          "dmg": 120.0,
+          "dmg": 80.0,
           "range_max": 95.0,
           "range_min": 25.0,
           "acc_near": 0.0,
@@ -715,6 +734,7 @@
           "symbol": "sbps:186",
           "callin_symbol": "",
           "req_bldg": 4,
+          "req_tier": 4,
           "role": 6,
           "abil": 5,
           "req_cp": 0,
@@ -770,7 +790,8 @@
           "build_sec": 90.0,
           "hp": 3000.0,
           "phase_mp": 0.0,
-          "phase_fuel": 0.0
+          "phase_fuel": 0.0,
+          "phase_sec": 0.0
         },
         {
           "name": "T1",
@@ -782,7 +803,8 @@
           "build_sec": 52.0,
           "hp": 1500.0,
           "phase_mp": 0.0,
-          "phase_fuel": 0.0
+          "phase_fuel": 0.0,
+          "phase_sec": 0.0
         },
         {
           "name": "T2",
@@ -794,7 +816,8 @@
           "build_sec": 78.0,
           "hp": 1500.0,
           "phase_mp": 100.0,
-          "phase_fuel": 40.0
+          "phase_fuel": 40.0,
+          "phase_sec": 45.0
         },
         {
           "name": "T3",
@@ -806,7 +829,8 @@
           "build_sec": 114.0,
           "hp": 2000.0,
           "phase_mp": 200.0,
-          "phase_fuel": 90.0
+          "phase_fuel": 105.0,
+          "phase_sec": 60.0
         },
         {
           "name": "T4",
@@ -817,8 +841,9 @@
           "fuel": 0.0,
           "build_sec": 124.0,
           "hp": 2000.0,
-          "phase_mp": 240.0,
-          "phase_fuel": 115.0
+          "phase_mp": 100.0,
+          "phase_fuel": 35.0,
+          "phase_sec": 60.0
         }
       ],
       "units": [
@@ -828,6 +853,7 @@
           "symbol": "sbps:28",
           "callin_symbol": "",
           "req_bldg": 0,
+          "req_tier": 0,
           "role": 0,
           "abil": 1,
           "req_cp": 0,
@@ -874,6 +900,7 @@
           "symbol": "sbps:12",
           "callin_symbol": "",
           "req_bldg": 1,
+          "req_tier": 1,
           "role": 1,
           "abil": 2,
           "req_cp": 0,
@@ -919,7 +946,8 @@
           "sbps": "sbps/races/german/soldiers/mg42_heavy_machine_gun_squad/mg42_heavy_machine_gun_squad_mp.rgd",
           "symbol": "sbps:15",
           "callin_symbol": "",
-          "req_bldg": 1,
+          "req_bldg": 0,
+          "req_tier": 0,
           "role": 2,
           "abil": 0,
           "req_cp": 0,
@@ -966,6 +994,7 @@
           "symbol": "sbps:17",
           "callin_symbol": "",
           "req_bldg": 1,
+          "req_tier": 1,
           "role": 3,
           "abil": 4,
           "req_cp": 0,
@@ -1012,6 +1041,7 @@
           "symbol": "sbps:30",
           "callin_symbol": "",
           "req_bldg": 1,
+          "req_tier": 1,
           "role": 1,
           "abil": 0,
           "req_cp": 0,
@@ -1057,7 +1087,8 @@
           "sbps": "sbps/races/german/soldiers/panzer_grenadier_squad/panzer_grenadier_squad_mp.rgd",
           "symbol": "sbps:25",
           "callin_symbol": "",
-          "req_bldg": 2,
+          "req_bldg": 0,
+          "req_tier": 2,
           "role": 1,
           "abil": 3,
           "req_cp": 0,
@@ -1104,6 +1135,7 @@
           "symbol": "sbps:32",
           "callin_symbol": "",
           "req_bldg": 2,
+          "req_tier": 2,
           "role": 4,
           "abil": 0,
           "req_cp": 0,
@@ -1150,6 +1182,7 @@
           "symbol": "sbps:59",
           "callin_symbol": "",
           "req_bldg": 2,
+          "req_tier": 2,
           "role": 5,
           "abil": 0,
           "req_cp": 0,
@@ -1196,6 +1229,7 @@
           "symbol": "sbps:63",
           "callin_symbol": "",
           "req_bldg": 3,
+          "req_tier": 3,
           "role": 7,
           "abil": 0,
           "req_cp": 0,
@@ -1242,6 +1276,7 @@
           "symbol": "sbps:53",
           "callin_symbol": "",
           "req_bldg": 3,
+          "req_tier": 3,
           "role": 6,
           "abil": 0,
           "req_cp": 0,
@@ -1288,6 +1323,7 @@
           "symbol": "sbps:47",
           "callin_symbol": "",
           "req_bldg": 3,
+          "req_tier": 3,
           "role": 5,
           "abil": 0,
           "req_cp": 0,
@@ -1334,8 +1370,9 @@
           "symbol": "sbps:49",
           "callin_symbol": "",
           "req_bldg": 4,
+          "req_tier": 4,
           "role": 8,
-          "abil": 4,
+          "abil": 0,
           "req_cp": 0,
           "is_callin": 0,
           "mp": 490.0,
@@ -1380,6 +1417,7 @@
           "symbol": "sbps:2213",
           "callin_symbol": "abilities:1798",
           "req_bldg": 0,
+          "req_tier": 0,
           "role": 1,
           "abil": 3,
           "req_cp": 2,
@@ -1426,6 +1464,7 @@
           "symbol": "sbps:51",
           "callin_symbol": "",
           "req_bldg": 0,
+          "req_tier": 0,
           "role": 6,
           "abil": 0,
           "req_cp": 6,
@@ -1472,6 +1511,7 @@
           "symbol": "sbps:77",
           "callin_symbol": "",
           "req_bldg": 0,
+          "req_tier": 0,
           "role": 8,
           "abil": 0,
           "req_cp": 11,

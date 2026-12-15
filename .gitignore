@@ -19,6 +19,9 @@ __pycache__/
 *.lib
 *.exp
 *.bin
+*.opt
+*.mja
+*.traj
 *.pt
 *.pth
 *.ckpt
@@ -73,7 +76,22 @@ __pycache__/
 
 # --- Simulation Lab runtime & checkpoint outputs (weights live on Hugging Face) ---
 /coh2_sim_lab/checkpoints/
+/coh2_sim_lab/checkpoints_*/
+/coh2_sim_lab/audit_logs_*/
 /coh2_sim_lab/live_eval/
+/coh2_sim_lab/live_eval_*/
+/coh2_sim_lab/v51*_exp/
+
+# --- Real-CoH2 Native Gym runtime, build & checkpoint outputs ---
+/coh2_native_gym/checkpoints_*/
+/coh2_native_gym/eval_*/
+/coh2_native_gym/workers/
+/coh2_native_gym/hook/build/
+/coh2_native_gym/*audit*/
+
+# --- Pure-Chinese Full-Duplex Multimodal INTACT-JEPA runtime outputs ---
+/coh2_multimodal_jepa/outputs/
+/coh2_multimodal_jepa/c_runtime/build/
 
 # --- Project runtime & scratch ---
 /project/runs/

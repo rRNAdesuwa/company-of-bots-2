@@ -1,0 +1,201 @@
+﻿{
+    "utc":  "2026-12-15T17:30:09.0706001Z",
+    "git":  [
+                "?? coh2_multimodal_jepa/verified/phase2/",
+                "?? coh2_native_gym/"
+            ],
+    "files":  {
+                  "coh2_multimodal_jepa/verified/phase2/calibration.json":  [
+                                                                                "ADCBCF81A7BFD5FCF0CCA837119A0B8EFAF1598394783852B5C218D733A2E7BD",
+                                                                                "639328647518216570"
+                                                                            ],
+                  "coh2_multimodal_jepa/verified/phase2/first_pass.json":  [
+                                                                               "FD37D880B6F44812F033E90E870184688995C545CBD1F9A96FA339E00CB11287",
+                                                                               "639328636604121302"
+                                                                           ],
+                  "coh2_multimodal_jepa/verified/phase2/inference.pt":  [
+                                                                            "1D033EBEEC342ADBA420223C4A2E3A07432AB0F31ACD3B46A3C51C3F60488E58",
+                                                                            "639328647518216570"
+                                                                        ],
+                  "coh2_multimodal_jepa/verified/phase2/isolation.json":  [
+                                                                              "96C10D62AE3AD9A7F5986EB91F8E2D8F547A6555C757DC5556059DCE8EC7B8A5",
+                                                                              "639328645751199788"
+                                                                          ],
+                  "coh2_multimodal_jepa/verified/phase2/metrics.json":  [
+                                                                            "DEA4A4BD9689BDCDE4124C47CE957523F18EFF09521B0871DF526CF2D90AF8FB",
+                                                                            "639328647518718628"
+                                                                        ],
+                  "coh2_multimodal_jepa/verified/phase2/pytest.log":  [
+                                                                          "1FBF7A6646A8D68BEC9F2C7A72F8958ED3EFE592569FC542872A3B5EB86B515E",
+                                                                          "639328647123599477"
+                                                                      ],
+                  "coh2_multimodal_jepa/verified/phase2/replay.zip":  [
+                                                                          "E1D09423BA9125479760C768391351E87FA39ADE967BF1A0ACC66C0846CC3737",
+                                                                          "639328643853809892"
+                                                                      ],
+                  "coh2_multimodal_jepa/verified/phase2/unified.mja":  [
+                                                                           "1863C6235D0AE30368016FE7E1F0D2BBF437C218B2B96129177D8A989746AA49",
+                                                                           "639328647518232226"
+                                                                       ],
+                  "coh2_native_gym/bench_lean.py":  [
+                                                        "C1CA3DF95031417B81DA022158EE2D1FF307004AC9E7DA13953D416D83FCE066",
+                                                        "639328512615451717"
+                                                    ],
+                  "coh2_native_gym/bench_parallel.py":  [
+                                                            "A10ECE021C063E8837A44F66B443D7356DAF61E6219696410F52A6A66EBECDCC",
+                                                            "639328514515615394"
+                                                        ],
+                  "coh2_native_gym/expert_report.md":  [
+                                                           "80156C2513300614B4E7573D27B0B5735FCD4BEDB111214E6D78DAFB4789CED1",
+                                                           "639328901057697158"
+                                                       ],
+                  "coh2_native_gym/hook/build/bin/Release/coh2_fastsim_bridge.dll":  [
+                                                                                         "2E442DC1A10C15E635ED011A1A1DA1CA4D8212B1C9059BE89580903356DDB285",
+                                                                                         "639329437912098047"
+                                                                                     ],
+                  "coh2_native_gym/hook/CMakeLists.txt":  [
+                                                              "B873CC4F55E99ED5C18BEE717B3353C678BD65BA2600EAB38F519ABB6B7A4E9A",
+                                                              "639328456563760201"
+                                                          ],
+                  "coh2_native_gym/hook/src/coh2_frame_bridge.cpp":  [
+                                                                         "A88947833D41C217D8636652ABD434348F232600BD5BBC2CFD7095AEA1856F04",
+                                                                         "639329437757517885"
+                                                                     ],
+                  "coh2_native_gym/hook/src/fastsim_burst.h":  [
+                                                                   "B424C6C04A9282B06C4DB905EED9A8B6230DA2AA0C8D062D918C7207A161F7C4",
+                                                                   "639328640543056343"
+                                                               ],
+                  "coh2_native_gym/hook/src/gym_engine.h":  [
+                                                                "360A40E9FCE2F5A80CCE38D51BB5BB5C8BE84CAAA6B3BA06F54DE2604F1EB580",
+                                                                "639329431279767803"
+                                                            ],
+                  "coh2_native_gym/hook/src/gym_expert.h":  [
+                                                                "8616E32A873DA3FB7EA15CCB76D7B9BF21BCEC40052CD46192B5E584A51CD987",
+                                                                "639329244343394183"
+                                                            ],
+                  "coh2_native_gym/hook/src/gym_home.h":  [
+                                                              "14EAFB4D8853F0774C3F621145D2A7B5AD1FAAA29F84264C3465DF70253EFAA4",
+                                                              "639329240304407542"
+                                                          ],
+                  "coh2_native_gym/hook/src/gym_ostheer.h":  [
+                                                                 "983483014C45115EDE02878B64D02655D17225B7AE9E4EA5C3BD15E7DA7B1752",
+                                                                 "639329431279767803"
+                                                             ],
+                  "coh2_native_gym/hook/src/gym_traj.h":  [
+                                                              "B78BDAB556AA5532B636BC138983A7DC04CA8A72E49241F8088CB1FFEA516ECD",
+                                                              "639328781608830039"
+                                                          ],
+                  "coh2_native_gym/hook/src/hook_util.cpp":  [
+                                                                 "9ECEA5989F10CFA963E9D1B5843DB0015D14AE159C36A715A1647CFBF816BC0E",
+                                                                 "639274037980136253"
+                                                             ],
+                  "coh2_native_gym/hook/src/hook_util.h":  [
+                                                               "06B2BE8A3AAB089D21BFF58CD35CFC475A86C79845F2C900F7DEE4CA0D727E2D",
+                                                               "639274037980221402"
+                                                           ],
+                  "coh2_native_gym/hook/src/player_frame_history.cpp":  [
+                                                                            "8517B22E4E498CBA4CA491D27BC37B0CDBCE5BF499D1C7558B76EAFD8122D3B4",
+                                                                            "639274037980346469"
+                                                                        ],
+                  "coh2_native_gym/hook/src/player_frame_history.h":  [
+                                                                          "6AD5D2DC7ADCCF05F309A6A4112B50D2D068D7BB31A7F918494A153E7F638D52",
+                                                                          "639274037980417164"
+                                                                      ],
+                  "coh2_native_gym/hook/src/session_bootstrap.cpp":  [
+                                                                         "5A1D37A01A743AEAD3D1CE7C6473F7800601B34F61D0AA26DAB0A0F62A00769E",
+                                                                         "639329437757618695"
+                                                                     ],
+                  "coh2_native_gym/hook/src/session_bootstrap.h":  [
+                                                                       "E99E0DB7A13EE12260903FA899B65EEFDC43525B306422074963BB217217ED8D",
+                                                                       "639274037981402844"
+                                                                   ],
+                  "coh2_native_gym/hook/src/staged_two_ai_roster_v89.h":  [
+                                                                              "F99B3CABA395D3ACE78916B932F3A0881D97A6F248003F7950F24C041B2B4FD8",
+                                                                              "639274043512955916"
+                                                                          ],
+                  "coh2_native_gym/isolated_stage.py":  [
+                                                            "CBE50A3B488EF0E8311F97F5E4BF9B8A068F55135C3AE52BFC869D82B3B5BD4B",
+                                                            "639329437166409323"
+                                                        ],
+                  "coh2_native_gym/lean_bench.scar":  [
+                                                          "D10096231060B2F6F65CFF069EC0239EA5135761CA4D5ED545E7C7687D5C1075",
+                                                          "639328514706601063"
+                                                      ],
+                  "coh2_native_gym/native_ppo_update.c":  [
+                                                              "A1C07D1C48B674B2B792F5FE8C6D623AE179603E5DB7996DE4B28E03B88140FF",
+                                                              "639329388481667442"
+                                                          ],
+                  "coh2_native_gym/native_ppo_update.exe":  [
+                                                                "27956589FF7015A0009F335654CDAF917410ED589ADA9867724DD25C7271FC66",
+                                                                "639329437942811002"
+                                                            ],
+                  "coh2_native_gym/ostheer_expert_report.md":  [
+                                                                   "6F6EBFF07030149F71A42F0F89742D35775B4C7EAD0045928F0C51F7DB4C7371",
+                                                                   "639329094575910205"
+                                                               ],
+                  "coh2_native_gym/ostheer_expert_report2.md":  [
+                                                                    "0CE31F33BF9134D6977E939424AC8DC302C12EA544A9C175945BED1A8E8BC97E",
+                                                                    "639329169375690915"
+                                                                ],
+                  "coh2_native_gym/rl_gym_ext.scar":  [
+                                                          "96A5F887B5600D30ADB93E4DC87546A2839A50537E35F5D3CA54CF4FD2AE3B35",
+                                                          "639329437454166936"
+                                                      ],
+                  "coh2_native_gym/run_bench.py":  [
+                                                       "BC4119606475A01E9A88760F80E00EC0D24645AE2AE09ADD941D30943F270360",
+                                                       "639328458329156147"
+                                                   ],
+                  "coh2_native_gym/smoke_gym.py":  [
+                                                       "47880F8BFEC767CDCE762B86F838A20F2D745349EA3C197F8A940B2E8B7585B6",
+                                                       "639329437166399503"
+                                                   ],
+                  "coh2_native_gym/template_configuration_system.lua":  [
+                                                                            "666D8DA85E07F227DF67809B5F5E1C95C7223A962864A9FA42D6DE2E3D35FCEB",
+                                                                            "639328554814183897"
+                                                                        ],
+                  "coh2_native_gym/test_dual.py":  [
+                                                       "1BF1BD5BEF116685438CBAE3F9486A35DD41A30E39830F27F6ABB6317670D885",
+                                                       "639328801868592343"
+                                                   ],
+                  "coh2_native_gym/test_expert.py":  [
+                                                         "121A9C2BA52AA1A39360C0E1400678F0A1425EBD0AE28C8BCC18B24979A207A1",
+                                                         "639328888836291947"
+                                                     ],
+                  "coh2_native_gym/test_expert2.py":  [
+                                                          "8964A8140B6BC8A9BC5E4483C75B9FE3FFA47B3E2D4E408BF48937E93A7C88BB",
+                                                          "639328981317134040"
+                                                      ],
+                  "coh2_native_gym/test_home.py":  [
+                                                       "657A69328852A013B2AB324266CF14BBF9CF6FB67F0820E62B2342D833BAF014",
+                                                       "639328728416579394"
+                                                   ],
+                  "coh2_native_gym/test_ostheer.py":  [
+                                                          "8E515ADCA122383158E16EDBEACFBC5515140E9FD27F8F62DA313E23E4CB9280",
+                                                          "639329160235162133"
+                                                      ],
+                  "coh2_native_gym/test_ostheer_audit3.py":  [
+                                                                 "7A3023B91DD2B83649DD6CAB0EC9542E5DB982769ABA9903C8148DC4BF197640",
+                                                                 "639329314493762849"
+                                                             ],
+                  "coh2_native_gym/test_ostheer_audit4.py":  [
+                                                                 "57AB619A17A6E15690E2FD7390E4A61C7CF7F183477BBF5FA0CA3648B3F91740",
+                                                                 "639329433499729828"
+                                                             ],
+                  "coh2_native_gym/test_ostheer_audit5.py":  [
+                                                                 "F7BA8163F002495729B01E2FF037836063053CF7BE1737C26D75603ED04C9E71",
+                                                                 "639329439346834579"
+                                                             ],
+                  "coh2_native_gym/test_train_native.py":  [
+                                                               "66A64EFB9261F7C41FFFBB3D3D29B3C40109B86FB829C45650604ABA5FE0D471",
+                                                               "639328709181388067"
+                                                           ],
+                  "coh2_native_gym/train_native.py":  [
+                                                          "15E2343323B1D1585C0C7D722C107463C2057DCFC4D31D760588F2C60604B99A",
+                                                          "639329437166399503"
+                                                      ],
+                  "coh2_native_gym/worker_loop.py":  [
+                                                         "EE489781DF387DEA8961628B2B50841537EE1C0AF67A5782350FD4EC23BC72E7",
+                                                         "639329437454157156"
+                                                     ]
+              }
+}

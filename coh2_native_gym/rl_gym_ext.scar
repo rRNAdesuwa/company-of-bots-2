@@ -1,0 +1,1169 @@
+-- =============================================================================
+-- CoH2 Native Gym In-Process RL Bridge (Zero-Disk-I/O, Synchronous Tick Step)
+-- Calls native C++ Gym_Step(obs_str) -> cmd_str and Gym_End(...) registered in
+-- scarLua by coh2_fastsim_bridge.dll (97,961-param Dual-Brain CfC LNN-MoE).
+-- =============================================================================
+
+GYM_OWN_FACTION = GYM_OWN_FACTION or "soviet"
+GYM_OPP_DIFF    = GYM_OPP_DIFF or 2
+
+GYM_BLDGS = {
+    soviet = {
+        [0] = { bp = "hq_mp",                     mp = 500, fuel = 0 },
+        [1] = { bp = "barracks_mp",               mp = 160, fuel = 10 },
+        [2] = { bp = "weapon_support_center_mp",  mp = 160, fuel = 15 },
+        [3] = { bp = "motorpool_mp",              mp = 200, fuel = 75 },
+        [4] = { bp = "tank_depot_mp",             mp = 280, fuel = 100 },
+    },
+    german = {
+        [0] = { bp = "german_hq_mp",              mp = 500, fuel = 0 },
+        [1] = { bp = "bereich_festung_mp",        mp = 80,  fuel = 10 },
+        [2] = { bp = "dolch_aktionen_mp",         mp = 100, fuel = 20 },
+        [3] = { bp = "hintere_panzerwerk_mp",     mp = 140, fuel = 0 },
+        [4] = { bp = "schweres_kriegswerk_mp",    mp = 100, fuel = 0 },
+        [99]= { bp = "bunker_mp",                 mp = 150, fuel = 0 },
+    },
+}
+
+GYM_UNITS = {
+    soviet = {
+        [0]  = "combat_engineer_squad_mp",
+        [1]  = "conscript_squad_mp",
+        [2]  = "penal_battalion_mp",
+        [3]  = "m3a1_scout_car_squad_mp",
+        [4]  = "sniper_team_mp",
+        [5]  = "m1910_maxim_heavy_machine_gun_squad_mp",
+        [6]  = "pm-82_41_mortar_squad_mp",
+        [7]  = "m1942_zis-3_76mm_at_gun_squad_mp",
+        [8]  = "t-70m_mp",
+        [9]  = "su-76m_mp",
+        [10] = "t_34_76_squad_mp",
+        [11] = "su-85_mp",
+        [12] = "guards_troops_mp",
+        [13] = "hm-120_38_mortar_squad_mp",
+        [14] = "t_34_85_squad_mp",
+    },
+    german = {
+        [0]  = "pioneer_squad_mp",
+        [1]  = "grenadier_squad_mp",
+        [2]  = "mg42_heavy_machine_gun_squad_mp",
+        [3]  = "mortar_team_81mm_mp",
+        [4]  = "sniper_squad_mp",
+        [5]  = "panzer_grenadier_squad_mp",
+        [6]  = "pak40_75mm_at_gun_squad_mp",
+        [7]  = "scoutcar_sdkfz222_mp",
+        [8]  = "stug_iii_squad_mp",
+        [9]  = "panzer_iv_squad_mp",
+        [10] = "ostwind_squad_mp",
+        [11] = "panther_squad_mp",
+        [12] = "stormtrooper_squad_mp",
+        [13] = "panzer_iv_command_squad_mp",
+        [14] = "tiger_squad_mp",
+    },
+}
+
+GYM_UNIT_NAME_TO_IDX = { soviet = {}, german = {} }
+for fac, tbl in pairs(GYM_UNITS) do
+    for idx, name in pairs(tbl) do
+        GYM_UNIT_NAME_TO_IDX[fac][string.lower(name)] = idx
+    end
+end
+
+GYM_STATE = {
+    initialized = false,
+    ended = false,
+    own_player = nil,
+    opp_player = nil,
+    own_team = 1,
+    own_hq_pos = nil,
+    opp_hq_pos = nil,
+    points = {},
+    seen_own_sq = {},
+    seen_opp_sq = {},
+    prev_own_alive = {},
+    prev_opp_alive = {},
+    counted_exits = {},
+    k_sq = 0,
+    l_sq = 0,
+    k_veh = 0,
+    units_done = 0,
+    cmds_ok = 0,
+    cmds_fail = 0,
+    visible_opp = {},
+    pending_build = nil,
+    completed = {}, foundations = {}, total_built = 0,
+    retry_prod = {}, retry_phase = {}, retry_upg = {}, retry_resume = {},
+    support_paid = {},
+    first_sample = true,
+    squpg_cd_until = {},
+    build_fail_logs = 0,
+    upg_cache = {},
+    confirmed = {}, ability_watch = {},
+}
+
+local function Gym_ShortBP(bp)
+    if bp == nil then return "" end
+    local ok, name = pcall(BP_GetName, bp)
+    if not ok or name == nil then return "" end
+    local s = string.lower(tostring(name))
+    local short = string.match(s, "([^/\\]+)$") or s
+    short = string.gsub(short, "%.rgd$", "")
+    return short
+end
+
+local function Gym_SafeUpgBP(name)
+    if GYM_STATE.upg_cache[name] ~= nil then return GYM_STATE.upg_cache[name] end
+    local ok, bp = pcall(BP_GetUpgradeBlueprint, name)
+    if ok and bp ~= nil then GYM_STATE.upg_cache[name] = bp return bp end
+    GYM_STATE.upg_cache[name] = false
+    return false
+end
+
+local function Gym_SafePlayerHasUpg(player, name)
+    local bp = Gym_SafeUpgBP(name)
+    if not bp then return false end
+    local ok, v = pcall(Player_HasUpgrade, player, bp)
+    return ok and v == true
+end
+
+local function Gym_SafeEntityHasUpg(ent, name)
+    local bp = Gym_SafeUpgBP(name)
+    if not bp then return false end
+    local ok, v = pcall(Entity_HasUpgrade, ent, bp)
+    return ok and v == true
+end
+
+local function Gym_SafeSquadHasUpg(sq, name)
+    local bp = Gym_SafeUpgBP(name)
+    if not bp then return false end
+    local ok, v = pcall(Squad_HasUpgrade, sq, bp)
+    return ok and v == true
+end
+
+local function Gym_EmitLog(msg)
+    if Gym_Log ~= nil then pcall(Gym_Log, tostring(msg)) end
+end
+
+local function Gym_FindPlayers()
+    local own_p, opp_p = nil, nil
+    local opp_fac = (GYM_OWN_FACTION == "soviet") and "german" or "soviet"
+    for i = 1, World_GetPlayerCount() do
+        local p = World_GetPlayerAt(i)
+        if not PromoterCapability_IsEmbeddedObserver(p) then
+            local race = PromoterCapability_NormalizeRace(Player_GetRaceName(p))
+            if race == GYM_OWN_FACTION and own_p == nil then
+                own_p = p
+            elseif race == opp_fac and opp_p == nil then
+                opp_p = p
+            end
+        end
+    end
+    return own_p, opp_p
+end
+
+local function Gym_CacheMapPoints()
+    GYM_STATE.points = {}
+    local eg = EGroup_CreateIfNotFound("__gym_all_pts")
+    EGroup_Clear(eg)
+    World_GetStrategyPoints(eg, true)
+    local n = EGroup_CountSpawned(eg)
+    for i = 1, n do
+        local e = EGroup_GetSpawnedEntityAt(eg, i)
+        if e ~= nil then
+            local short = Gym_ShortBP(Entity_GetBlueprint(e))
+            local kind = 0
+            if string.find(short, "victory", 1, true) then kind = 3
+            elseif string.find(short, "fuel", 1, true) then kind = 1
+            elseif string.find(short, "munition", 1, true) then kind = 2
+            end
+            local pos = Entity_GetPosition(e)
+            table.insert(GYM_STATE.points, {
+                ent = e,
+                eid = Entity_GetGameID(e),
+                kind = kind,
+                x = pos.x,
+                z = pos.z,
+            })
+        end
+    end
+end
+
+local function Gym_FindHqPos(player)
+    local eg = Player_GetEntities(player)
+    for i = 1, EGroup_CountSpawned(eg) do
+        local e = EGroup_GetSpawnedEntityAt(eg, i)
+        local short = Gym_ShortBP(Entity_GetBlueprint(e))
+        if short == "hq_mp" or short == "german_hq_mp" or string.find(short, "_hq_mp", 1, true) then
+            return Entity_GetPosition(e)
+        end
+    end
+    local ok, sp = pcall(Player_GetStartingPosition, player)
+    if ok and sp ~= nil then return sp end
+    return World_Pos(0, 0, 0)
+end
+
+local function Gym_FindBuildSpot(player, sgroup, ebp, hqPos)
+    -- Verified facing format from live_bridge.py: facing is a target World_Pos offset from pos!
+    local offsets = {
+        {10,0},{-10,0},{0,10},{0,-10},
+        {14,14},{-14,14},{14,-14},{-14,-14},
+        {20,0},{-20,0},{0,20},{0,-20},
+        {20,14},{-20,14},{20,-14},{-20,-14},
+        {14,20},{-14,20},{14,-20},{-14,-20},
+        {26,0},{-26,0},{0,26},{0,-26},
+        {24,20},{-24,20},{24,-20},{-24,-20},
+        {32,0},{-32,0},{0,32},{0,-32},
+        {32,16},{-32,16},{32,-16},{-32,-16},
+        {16,32},{-16,32},{16,-32},{-16,-32},
+        {38,0},{-38,0},{0,38},{0,-38},
+    }
+    local a = math.pi / 32.0
+    for _, o in ipairs(offsets) do
+        local pos = World_Pos(hqPos.x + o[1], 0, hqPos.z + o[2])
+        local facing = World_Pos(pos.x + 10.0 * math.cos(a), 0, pos.z + 10.0 * math.sin(a))
+        local ok, can = pcall(Player_CanConstructOnPosition, player, sgroup, ebp, pos, facing)
+        if ok and can == true then
+            return pos, facing
+        end
+    end
+    return nil, nil
+end
+
+local function Gym_Split(s, sep)
+    local out = {}
+    local idx = 1
+    while true do
+        local pos = string.find(s, sep, idx, true)
+        if not pos then
+            table.insert(out, string.sub(s, idx))
+            break
+        end
+        table.insert(out, string.sub(s, idx, pos - 1))
+        idx = pos + 1
+    end
+    return out
+end
+
+-- Commands are requests. Only observed entities/squads count towards output.
+local function Gym_BuildComplete(e, eid, tier, progress, t)
+    if progress < 1 or GYM_STATE.completed[eid] then return end
+    GYM_STATE.completed[eid] = true
+    if tier <= 4 then GYM_STATE.total_built = GYM_STATE.total_built + 1 end
+    Gym_EmitLog(string.format("BUILD_DONE t=%.1f tier=%d eid=%d bp=%s progress=%.4f",
+        t, tier, eid, Gym_ShortBP(Entity_GetBlueprint(e)), progress))
+end
+
+-- Both engineer squads use the same engine blueprint (abilities:314).
+-- Only issue the command to an actual member of the corresponding roster.
+local function Gym_RepairAbility(sq)
+    if Gym_ShortBP(Squad_GetBlueprint(sq)) ~= GYM_UNITS[GYM_OWN_FACTION][0] then return nil end
+    local found, abp = pcall(BP_GetAbilityBlueprint, "soviet_repair_ability_mp")
+    return found and abp or nil
+end
+
+-- Only normal production and charged commands. Queue cooldown is not possession.
+local Gym_Equipment = {
+    soviet = {
+        [0] = {"engineer_flamethrower_mp",60},
+        [1] = {"mobilize_reserves_conscript",50},
+    },
+    german = {
+        [0] = {"pioneer_flamethrower_mp",60},
+        [1] = {"grenadier_mg42_lmg_mp",60},
+        [5] = {"panzer_grenadier_panzershreck_atw_item_mp",100},
+    },
+}
+
+local function Gym_Confirmed(sq,sid,uidx,t)
+    local spec = Gym_Equipment[GYM_OWN_FACTION][uidx]
+    if not spec then return 0 end
+    local has = Gym_SafeSquadHasUpg(sq,spec[1])
+    if has and not GYM_STATE.confirmed[sid] then
+        Gym_EmitLog(string.format("EQUIP_DONE t=%.1f sid=%d bp=%s max=%d", t,sid,spec[1],Squad_GetMax(sq)))
+        GYM_STATE.confirmed[sid] = true
+    end
+    return has and 1 or 0
+end
+
+local function Gym_Equip(player,sg,sq,sid,uidx)
+    local spec = Gym_Equipment[GYM_OWN_FACTION][uidx]
+    local t = World_GetGameTime()
+    if not spec or not sq or Gym_ShortBP(Squad_GetBlueprint(sq)) ~= GYM_UNITS[GYM_OWN_FACTION][uidx]
+        or t < (GYM_STATE.squpg_cd_until[sid] or 0) then return false end
+    if GYM_OWN_FACTION=="soviet" and uidx==1 and not Gym_SafePlayerHasUpg(player,"mobilize_reserves_mp") then return false end
+    local ubp = Gym_SafeUpgBP(spec[1])
+    if not ubp then return false end
+    SGroup_Clear(sg); SGroup_Add(sg,sq)
+    local before = Player_GetResource(player,RT_Munition)
+    local ok = before >= spec[2] and pcall(Cmd_Upgrade,sg,ubp,1,false)
+    local spent = before - Player_GetResource(player,RT_Munition)
+    GYM_STATE.squpg_cd_until[sid] = t + (spent>0 and 48 or 10)
+    if GYM_AUDIT or spent>0 then
+        Gym_EmitLog(string.format("EQUIP_REQ t=%.1f sid=%d bp=%s call=%s spent=%.1f", t,sid,spec[1],tostring(ok),spent))
+    end
+    return ok
+end
+
+local function Gym_PaidAbility(player,sg,sg2,sq,esq,op)
+    if not sq or not esq then return false end
+    local u = Gym_ShortBP(Squad_GetBlueprint(sq))
+    local name, price
+    if op=="SNARE" then
+        if u=="conscript_squad_mp" then name,price="anti_tank_grenade_mp",25
+        elseif u=="grenadier_squad_mp" then name,price="grenadier_panzerfaust_mp",25 end
+    else
+        if u=="conscript_squad_mp" then
+            name,price="conscript_molotov_cocktail_mp",20
+            if (Squad_GetVeterancyRank(sq) or 0)>=2 then name="conscript_molotov_cocktail_vet_mp" end
+        elseif u=="grenadier_squad_mp" then name,price="grenadier_rifle_grenade_ability_mp",30
+        elseif u=="panzer_grenadier_squad_mp" then name,price="panzer_grenadier_bundled_grenade_mp",35 end
+    end
+    local before=Player_GetResource(player,RT_Munition)
+    if not name or before<price then return false end
+    local found,abp=pcall(BP_GetAbilityBlueprint,name)
+    if not found or not abp then return false end
+    local target=Squad_GetPosition(esq)
+    if op=="SNARE" then
+        SGroup_Clear(sg2); SGroup_Add(sg2,esq); target=sg2
+    end
+    SGroup_Clear(sg); SGroup_Add(sg,sq)
+    local ok
+    if op=="ABIL" then
+        ok=pcall(Command_SquadPosAbility,player,sg,target,abp,false,false)
+    elseif op=="SNARE" and u=="grenadier_squad_mp" then
+        ok=pcall(Command_SquadSquadAbility,player,sg,sg2,abp,false,false)
+    else
+        ok=pcall(Cmd_Ability,sg,abp,target,nil,false,false)
+    end
+    local sid,tid,t=Squad_GetGameID(sq),Squad_GetGameID(esq),World_GetGameTime()
+    local spent=before-Player_GetResource(player,RT_Munition)
+    Gym_EmitLog(string.format("CAST_REQ t=%.1f sid=%d tid=%d bp=%s call=%s spent=%.1f hp=%.3f",
+        t,sid,tid,name,tostring(ok),spent,Squad_GetHealthPercentage(esq)))
+    if ok then GYM_STATE.ability_watch[sid]=t end
+    return ok
+end
+
+local function Gym_ExecCommands(cmdStr, own_p, opp_p, ownSqMap, ownEntMap, enSqMap, ptEntMap)
+    if cmdStr == nil or cmdStr == "" then return end
+    local sg = SGroup_CreateIfNotFound("__gym_cmd_sg")
+    local sg2 = SGroup_CreateIfNotFound("__gym_cmd_sg2")
+    local eg = EGroup_CreateIfNotFound("__gym_cmd_eg")
+    local btbl = GYM_BLDGS[GYM_OWN_FACTION]
+    local utbl = GYM_UNITS[GYM_OWN_FACTION]
+
+    for _, raw in ipairs(Gym_Split(cmdStr, ";")) do
+        if raw ~= "" then
+            local f = Gym_Split(raw, "|")
+            local op = f[1]
+            local ok = false
+
+            if op == "BUILD" then
+                local bsid = tonumber(f[2]) or 0
+                local sq = ownSqMap[bsid]
+                local tier = tonumber(f[3]) or 0
+                local spec = btbl and btbl[tier]
+                local nowT = World_GetGameTime()
+                if sq ~= nil and spec ~= nil and not GYM_STATE.pending_build then
+                    local mp = Player_GetResource(own_p, RT_Manpower)
+                    local fu = Player_GetResource(own_p, RT_Fuel)
+                    if mp >= spec.mp and fu >= spec.fuel then
+                        local bpOk, ebp = pcall(BP_GetEntityBlueprint, spec.bp)
+                        if bpOk and ebp ~= nil then
+                            SGroup_Clear(sg); SGroup_Add(sg, sq)
+                            local pos, facing = Gym_FindBuildSpot(own_p, sg, ebp, GYM_STATE.own_hq_pos)
+                            if pos ~= nil then
+                                local cOk, cErr = pcall(Command_PlayerSquadConstructBuilding, own_p, sg, ebp, pos, facing, false)
+                                if cOk and cErr ~= false then
+                                    -- This construction API leaves the cost to SCAR. Do not
+                                    -- debit again if the engine has already charged it.
+                                    if Player_GetResource(own_p, RT_Manpower) >= mp then
+                                        Player_AddResource(own_p, RT_Manpower, -spec.mp)
+                                    end
+                                    if Player_GetResource(own_p, RT_Fuel) >= fu then
+                                        Player_AddResource(own_p, RT_Fuel, -spec.fuel)
+                                    end
+                                    -- Protect travel to the site as well as active construction.
+                                    local sp = Squad_GetPosition(sq)
+                                    local d = math.sqrt((sp.x-pos.x)^2 + (sp.z-pos.z)^2)
+                                    GYM_STATE.pending_build = { sid=bsid, tier=tier, untilT=nowT+25+d/2 }
+                                    Gym_EmitLog(string.format("BUILD_SENT t=%.1f tier=%d sid=%d pos=%.1f,%.1f dist=%.1f mp=%.1f fu=%.1f",
+                                        nowT,tier,bsid,pos.x,pos.z,d,mp,fu))
+                                    ok = true
+                                elseif GYM_STATE.build_fail_logs < 5 then
+                                    GYM_STATE.build_fail_logs = GYM_STATE.build_fail_logs + 1
+                                    Gym_EmitLog("BUILD_CMD_ERR bp=" .. spec.bp .. " err=" .. tostring(cErr))
+                                end
+                            elseif GYM_STATE.build_fail_logs < 5 then
+                                GYM_STATE.build_fail_logs = GYM_STATE.build_fail_logs + 1
+                                Gym_EmitLog("BUILD_NO_SPOT bp=" .. spec.bp .. " hq=(" .. tostring(GYM_STATE.own_hq_pos.x) .. "," .. tostring(GYM_STATE.own_hq_pos.z) .. ")")
+                            end
+                        elseif GYM_STATE.build_fail_logs < 5 then
+                            GYM_STATE.build_fail_logs = GYM_STATE.build_fail_logs + 1
+                            Gym_EmitLog("BUILD_BAD_BP bp=" .. spec.bp)
+                        end
+                    end
+                end
+            elseif op == "PHASE" then
+                local ent = ownEntMap[tonumber(f[2]) or 0]
+                local tier = tonumber(f[3]) or 0
+                local ubp = Gym_SafeUpgBP("battle_phase_" .. tostring(tier) .. "_mp")
+                if ent ~= nil and ubp then
+                    EGroup_Clear(eg); EGroup_Add(eg, ent)
+                    local before = Player_GetResource(own_p, RT_Manpower)
+                    ok = pcall(Cmd_Upgrade, eg, ubp, 1, false)
+                    local spent = before - Player_GetResource(own_p, RT_Manpower)
+                    GYM_STATE.retry_phase[tier] = World_GetGameTime() + (spent > 0 and 65 or 6)
+                    Gym_EmitLog(string.format("PHASE_SENT t=%.1f tier=%d spent=%.1f",World_GetGameTime(),tier,spent))
+                end
+            elseif op == "PROD" then
+                local ent = ownEntMap[tonumber(f[2]) or 0]
+                local uidx = tonumber(f[3]) or -1
+                local sname = utbl and utbl[uidx]
+                if ent ~= nil and sname ~= nil then
+                    local bpOk, sbp = pcall(BP_GetSquadBlueprint, sname)
+                    if bpOk and sbp ~= nil then
+                        EGroup_Clear(eg); EGroup_Add(eg, ent)
+                        local before = Player_GetResource(own_p, RT_Manpower)
+                        ok = pcall(Command_EntityBuildSquad, own_p, eg, sbp)
+                        local spent = before - Player_GetResource(own_p, RT_Manpower)
+                        -- A queued squad is not in the spawned-role count yet.
+                        -- Release on observation, or expire if the queue is lost.
+                        GYM_STATE.retry_prod[uidx] = World_GetGameTime() + (spent > 0 and 75 or 18)
+                        if GYM_OWN_FACTION=="german" and GYM_OPP_DIFF==3 and spent>0 and (uidx==2 or uidx==6) then
+                            local bills = GYM_STATE.support_paid
+                            bills[uidx] = (bills[uidx] or 0) + 1
+                        end
+                        Gym_EmitLog(string.format("PROD_SENT t=%.1f bp=%s eid=%d call=%s spent=%.1f",
+                            World_GetGameTime(), sname, tonumber(f[2]), tostring(ok), spent))
+                    end
+                end
+            elseif op == "HQUPG" then
+                local ent = ownEntMap[tonumber(f[2]) or 0]
+                local kind = f[3] or ""
+                local uname = nil
+                if kind == "heal" then uname = "hq_healing_aura_mp"
+                elseif kind == "snare" then uname = "hq_grenade_package_mp"
+                elseif kind == "bunker_med" then uname = "bunker_medic_station_mp"
+                end
+                local ubp = uname and Gym_SafeUpgBP(uname) or false
+                if ent ~= nil and ubp then
+                    EGroup_Clear(eg); EGroup_Add(eg, ent)
+                    ok = pcall(Cmd_Upgrade, eg, ubp, 1, false)
+                    GYM_STATE.retry_upg[kind] = World_GetGameTime() + 15
+                end
+            elseif op == "SQUPG" and GYM_OPP_DIFF==3 then
+                local sid=tonumber(f[2])
+                ok=Gym_Equip(own_p,sg,ownSqMap[sid],sid,tonumber(f[3]))
+            elseif op == "SQUPG" then
+                local sid = tonumber(f[2]) or 0
+                local sq = ownSqMap[sid]
+                local uidx = tonumber(f[3]) or -1
+                local uname = nil
+                if GYM_OWN_FACTION == "soviet" then
+                    if uidx == 0 then uname = "engineer_flamethrower_mp"
+                    elseif uidx == 1 and Gym_SafePlayerHasUpg(own_p,"mobilize_reserves_mp") then
+                        uname = "mobilize_reserves_conscript"
+                    end
+                else
+                    if uidx == 0 then uname = "pioneer_flamethrower_mp"
+                    elseif uidx == 1 then uname = "grenadier_mg42_lmg_mp"
+                    elseif uidx == 5 then uname = "panzer_grenadier_panzershreck_atw_item_mp"
+                    end
+                end
+                local ubp = uname and Gym_SafeUpgBP(uname) or false
+                local nowT = World_GetGameTime()
+                if sq ~= nil and ubp and nowT >= (GYM_STATE.squpg_cd_until[sid] or 0) then
+                    SGroup_Clear(sg); SGroup_Add(sg, sq)
+                    ok = pcall(Cmd_Upgrade, sg, ubp, 1, false)
+                    if ok then GYM_STATE.squpg_cd_until[sid] = nowT + 30.0 end
+                end
+            elseif op == "REINF" then
+                local sq = ownSqMap[tonumber(f[2]) or 0]
+                if sq ~= nil then
+                    SGroup_Clear(sg); SGroup_Add(sg, sq)
+                    ok = pcall(Cmd_ReinforceUnit, sg, 1, false)
+                end
+            elseif op == "RESUME" or op == "BREP" then
+                local sq = ownSqMap[tonumber(f[2]) or 0]
+                local ent = ownEntMap[tonumber(f[3]) or 0]
+                local id = tonumber(f[3]) or 0
+                if sq ~= nil and ent ~= nil and (op == "BREP" or World_GetGameTime() >= (GYM_STATE.retry_resume[id] or 0)) then
+                    if op == "RESUME" then GYM_STATE.retry_resume[id] = World_GetGameTime() + 12 end
+                    local abp = Gym_RepairAbility(sq)
+                    if abp ~= nil then
+                        SGroup_Clear(sg); SGroup_Add(sg, sq)
+                        EGroup_Clear(eg); EGroup_Add(eg, ent)
+                        ok = pcall(Cmd_Ability, sg, abp, eg, nil, false, false)
+                        if op == "BREP" and GYM_AUDIT then
+                            Gym_EmitLog(string.format("BREP_SENT t=%.1f sid=%d eid=%d call=%s",
+                                World_GetGameTime(),tonumber(f[2]),id,tostring(ok)))
+                        end
+                    end
+                end
+            elseif op == "CAP" then
+                local sq = ownSqMap[tonumber(f[2]) or 0]
+                local pt = ptEntMap[tonumber(f[3]) or 0]
+                if sq ~= nil and pt ~= nil then
+                    SGroup_Clear(sg); SGroup_Add(sg, sq)
+                    EGroup_Clear(eg); EGroup_Add(eg, pt)
+                    ok = pcall(Command_SquadEntity, own_p, sg, SCMD_Capture, eg, false)
+                end
+            elseif op == "AMOVE" then
+                local sq = ownSqMap[tonumber(f[2]) or 0]
+                local x, z = tonumber(f[3]), tonumber(f[4])
+                if sq ~= nil and x ~= nil and z ~= nil then
+                    SGroup_Clear(sg); SGroup_Add(sg, sq)
+                    ok = pcall(Cmd_AttackMove, sg, World_Pos(x, 0, z), false)
+                end
+            elseif op == "MOVE" then
+                local sq = ownSqMap[tonumber(f[2]) or 0]
+                local x, z = tonumber(f[3]), tonumber(f[4])
+                if sq ~= nil and x ~= nil and z ~= nil then
+                    SGroup_Clear(sg); SGroup_Add(sg, sq)
+                    ok = pcall(Cmd_Move, sg, World_Pos(x, 0, z), false)
+                end
+            elseif op == "ATK" then
+                local sq = ownSqMap[tonumber(f[2]) or 0]
+                local esq = enSqMap[tonumber(f[3]) or 0]
+                local x, z = tonumber(f[4]), tonumber(f[5])
+                if sq ~= nil then
+                    SGroup_Clear(sg); SGroup_Add(sg, sq)
+                    if esq ~= nil then
+                        SGroup_Clear(sg2); SGroup_Add(sg2, esq)
+                        ok = pcall(Cmd_Attack, sg, sg2, false)
+                    elseif x ~= nil and z ~= nil then
+                        ok = pcall(Cmd_AttackMove, sg, World_Pos(x, 0, z), false)
+                    end
+                end
+            elseif op == "RET" then
+                local sq = ownSqMap[tonumber(f[2]) or 0]
+                if sq ~= nil then
+                    SGroup_Clear(sg); SGroup_Add(sg, sq)
+                    ok = pcall(Cmd_Retreat, sg, nil, nil, false)
+                end
+            elseif op == "REP" then
+                local sq = ownSqMap[tonumber(f[2]) or 0]
+                local targetSq = ownSqMap[tonumber(f[3]) or 0]
+                if sq ~= nil and targetSq ~= nil then
+                    local abp = Gym_RepairAbility(sq)
+                    if abp ~= nil then
+                        SGroup_Clear(sg); SGroup_Add(sg, sq)
+                        SGroup_Clear(sg2); SGroup_Add(sg2, targetSq)
+                        ok = pcall(Cmd_Ability, sg, abp, sg2, nil, false, false)
+                    end
+                end
+            elseif op=="SPRINT" and GYM_OWN_FACTION=="soviet" then
+                local sq=ownSqMap[tonumber(f[2])]
+                if sq and Gym_ShortBP(Squad_GetBlueprint(sq))=="conscript_squad_mp" then
+                    local abp=BP_GetAbilityBlueprint("conscript_oorah_mp")
+                    local before=Player_GetResource(own_p,RT_Munition)
+                    SGroup_Clear(sg); SGroup_Add(sg,sq)
+                    ok=before>=15 and pcall(Cmd_Ability,sg,abp,nil,nil,false,false)
+                    if GYM_AUDIT then
+                        Gym_EmitLog(string.format("SPRINT_REQ t=%.1f sid=%d call=%s spent=%.1f",
+                            World_GetGameTime(),tonumber(f[2]),tostring(ok),before-Player_GetResource(own_p,RT_Munition)))
+                    end
+                end
+            elseif op == "FACE" then
+                local sq=ownSqMap[tonumber(f[2])]
+                if sq then
+                    SGroup_Clear(sg); SGroup_Add(sg,sq)
+                    ok=pcall(Command_SquadMovePosFacing,own_p,sg,World_Pos(tonumber(f[3]),0,tonumber(f[4])),
+                        World_Pos(tonumber(f[5]),0,tonumber(f[6])),false,false)
+                end
+            elseif GYM_OPP_DIFF==3 and (op=="SNARE" or op=="ABIL") then
+                ok=Gym_PaidAbility(own_p,sg,sg2,ownSqMap[tonumber(f[2])],enSqMap[tonumber(f[3])],op)
+            elseif op == "SNARE" and GYM_OWN_FACTION == "soviet" then
+                local sq = ownSqMap[tonumber(f[2]) or 0]
+                local target = enSqMap[tonumber(f[3]) or 0]
+                if sq and target and Gym_ShortBP(Squad_GetBlueprint(sq)) == "conscript_squad_mp" then
+                    local abOk, abp = pcall(BP_GetAbilityBlueprint, "anti_tank_grenade_mp")
+                    if abOk and abp ~= nil then
+                        SGroup_Clear(sg); SGroup_Add(sg,sq)
+                        SGroup_Clear(sg2); SGroup_Add(sg2,target)
+                        ok = pcall(Cmd_Ability,sg,abp,sg2,nil,false,false)
+                    end
+                end
+            elseif op == "ABIL" then
+                local sq = ownSqMap[tonumber(f[2]) or 0]
+                local esq = enSqMap[tonumber(f[3]) or 0]
+                local x, z = tonumber(f[4]), tonumber(f[5])
+                if sq ~= nil then
+                    local short = Gym_ShortBP(Squad_GetBlueprint(sq))
+                    local aname = nil
+                    if short == "conscript_squad_mp" then aname = "conscript_molotov_cocktail_mp"
+                    elseif short == "grenadier_squad_mp" then aname = "grenadier_rifle_grenade_ability_mp"
+                    elseif short == "panzer_grenadier_squad_mp" then aname = "panzer_grenadier_bundled_grenade_mp"
+                    end
+                    if aname ~= nil then
+                        local abOk, abp = pcall(BP_GetAbilityBlueprint, aname)
+                        if abOk and abp ~= nil then
+                            SGroup_Clear(sg); SGroup_Add(sg, sq)
+                            if esq ~= nil then
+                                SGroup_Clear(sg2); SGroup_Add(sg2, esq)
+                                ok = pcall(Cmd_Ability, sg, abp, sg2, nil, false, false)
+                            elseif x ~= nil and z ~= nil then
+                                ok = pcall(Cmd_Ability, sg, abp, World_Pos(x, 0, z), nil, false, false)
+                            end
+                        end
+                    end
+                end
+            end
+
+            if ok then GYM_STATE.cmds_ok = GYM_STATE.cmds_ok + 1
+            else
+                GYM_STATE.cmds_fail = GYM_STATE.cmds_fail + 1
+                if GYM_AUDIT and GYM_STATE.cmds_fail <= 8 then
+                    Gym_EmitLog(string.format("CMD_FAIL t=%.1f op=%s",World_GetGameTime(),op))
+                end
+            end
+        end
+    end
+end
+
+function Gym_CheckAndNotifyEnd()
+    if GYM_STATE.ended or not GYM_STATE.initialized then return end
+    local wt = PROMOTER_CAPABILITY_SESSION_WINNER -- 0-based (0 or 1) from retail VPTicker/Annihilate
+    local ovp, evp = 500, 500
+    local ownT = GYM_STATE.own_team -- 0-based (0 or 1) from Player_GetTeam
+    local t0Ok, t0 = pcall(VPTicker_GetTeamTickers, 0)
+    local t1Ok, t1 = pcall(VPTicker_GetTeamTickers, 1)
+    if t0Ok and t1Ok and t0 ~= nil and t1 ~= nil then
+        ovp = (ownT == 0) and t0 or t1
+        evp = (ownT == 0) and t1 or t0
+        if wt == nil then
+            if t0 <= 0 then wt = 1 elseif t1 <= 0 then wt = 0 end
+        end
+    end
+    if wt ~= nil then
+        GYM_STATE.ended = true
+        if Gym_End ~= nil then
+            local bldgCnt = 0
+            local eg = Player_GetEntities(GYM_STATE.own_player)
+            local btbl = GYM_BLDGS[GYM_OWN_FACTION]
+            for i = 1, EGroup_CountSpawned(eg) do
+                local e = EGroup_GetSpawnedEntityAt(eg, i)
+                local short = Gym_ShortBP(Entity_GetBlueprint(e))
+                for t = 1, 4 do
+                    if btbl[t] and short == btbl[t].bp and (Entity_GetBuildingProgress(e) or 0) >= 1 then
+                        Gym_BuildComplete(e, Entity_GetGameID(e), t, 1, World_GetGameTime())
+                        bldgCnt = bldgCnt + 1
+                    end
+                end
+            end
+            local payload = string.format("%d|%d|%.1f|%.1f|%.1f|%d|%d|%d|%d",
+                tonumber(wt) or -1, ownT, ovp, evp, World_GetGameTime(),
+                GYM_STATE.total_built, GYM_STATE.units_done, GYM_STATE.cmds_ok, GYM_STATE.cmds_fail)
+            Gym_EmitLog(string.format("BUILD_TOTAL completed=%d surviving=%d",GYM_STATE.total_built,bldgCnt))
+            pcall(Gym_End, payload)
+        end
+    end
+end
+
+local function Gym_IsAirObject(name)
+    return name ~= nil and (string.find(name, "plane", 1, true) ~= nil or
+        -- Retail recon and strike squads spell the second word differently.
+        string.sub(name, 1, 5) == "il-2_" or
+        name == "stuka_incendiary_bomb_squad" or string.find(name, "airstrike", 1, true) ~= nil)
+end
+
+function Gym_Tick()
+    if not GYM_STATE.initialized or GYM_STATE.ended then return end
+    Gym_CheckAndNotifyEnd()
+    if GYM_STATE.ended then return end
+    if Gym_Step == nil then return end
+
+    local own_p = GYM_STATE.own_player
+    local opp_p = GYM_STATE.opp_player
+    -- Enforce strict model control on own_p (built-in AI OFF)
+    pcall(AI_Enable, own_p, false)
+
+    local tSec = World_GetGameTime()
+    local mp = Player_GetResource(own_p, RT_Manpower)
+    local fu = Player_GetResource(own_p, RT_Fuel)
+    local mu = Player_GetResource(own_p, RT_Munition)
+    local mprOk, mpr = pcall(Player_GetResourceRate, own_p, RT_Manpower); if not mprOk then mpr = 260 end
+    local furOk, fur = pcall(Player_GetResourceRate, own_p, RT_Fuel);     if not furOk then fur = 15 end
+    local murOk, mur = pcall(Player_GetResourceRate, own_p, RT_Munition); if not murOk then mur = 20 end
+    local pop = Player_GetCurrentPopulation(own_p, CT_Personnel)
+    local popCap = Player_GetMaxPopulation(own_p, CT_Personnel)
+
+    local ownT = GYM_STATE.own_team -- 0-based
+    local ovp, evp = 500, 500
+    local t0Ok, t0 = pcall(VPTicker_GetTeamTickers, 0)
+    local t1Ok, t1 = pcall(VPTicker_GetTeamTickers, 1)
+    if t0Ok and t1Ok and t0 ~= nil and t1 ~= nil then
+        ovp = (ownT == 0) and t0 or t1
+        evp = (ownT == 0) and t1 or t0
+    end
+
+    -- Own buildings & production queues
+    local bDoneMask, bProgMask = 0, 0
+    local bEid = { [0] = 0, [1] = 0, [2] = 0, [3] = 0, [4] = 0 }
+    local hqHp = 0
+    local bLines = {}
+    local bunkerDoneEid, bunkerProg = 0, 0
+    local incEid, incX, incZ = 0, 0, 0
+    local qLen = 0
+    local pending = GYM_STATE.pending_build
+    local buildingObserved = false
+    local upgHeal = 0
+    local upgSnare = 0
+    local phaseDoneMask, phaseProg = 0, 0
+    local ownEntMap = {}
+    local btbl = GYM_BLDGS[GYM_OWN_FACTION]
+
+    local eg = Player_GetEntities(own_p)
+    for i = 1, EGroup_CountSpawned(eg) do
+        local e = EGroup_GetSpawnedEntityAt(eg, i)
+        if e ~= nil then
+            local eid = Entity_GetGameID(e)
+            ownEntMap[eid] = e
+            local short = Gym_ShortBP(Entity_GetBlueprint(e))
+            local progOk, prog = pcall(Entity_GetBuildingProgress, e)
+            if not progOk or prog == nil then prog = 0 end
+            local qOk, qs = pcall(Entity_GetProductionQueueSize, e)
+            if qOk and qs ~= nil then qLen = qLen + qs end
+
+            if btbl[0] and short == btbl[0].bp then
+                bDoneMask = bDoneMask + 1 -- bit 0
+                bEid[0] = eid
+                local hpOk, hp = pcall(Entity_GetHealth, e)
+                if hpOk and hp ~= nil then hqHp = hp else hqHp = 3000 end
+                if GYM_OWN_FACTION == "soviet" then
+                    if Gym_SafeEntityHasUpg(e, "hq_healing_aura_mp") or Gym_SafePlayerHasUpg(own_p, "hq_healing_aura_mp") then upgHeal = 1 end
+                    if Gym_SafeEntityHasUpg(e, "hq_grenade_package_mp") or Gym_SafePlayerHasUpg(own_p, "hq_grenade_package_mp") then upgSnare = 1 end
+                else
+                    for ph = 2, 4 do
+                        local phName = "battle_phase_" .. tostring(ph) .. "_mp"
+                        if Gym_SafePlayerHasUpg(own_p, phName) or Gym_SafeEntityHasUpg(e, phName) then
+                            phaseDoneMask = phaseDoneMask + (2 ^ ph)
+                        end
+                    end
+                    if qOk and qs ~= nil and qs > 0 then
+                        for qi = 0, qs - 1 do
+                            local itOk, it = pcall(Entity_GetProductionQueueItem, e, qi)
+                            if itOk and it ~= nil then
+                                local itName = Gym_ShortBP(it)
+                                for ph = 2, 4 do
+                                    if itName == ("battle_phase_" .. tostring(ph) .. "_mp") then phaseProg = ph end
+                                end
+                            end
+                        end
+                    end
+                end
+            elseif GYM_OWN_FACTION == "german" and short == "bunker_mp" then
+                if pending and pending.tier == 99 then buildingObserved = true end
+                if prog >= 1 then
+                    Gym_BuildComplete(e,eid,99,prog,tSec)
+                    bunkerDoneEid = eid
+                    if Gym_SafeEntityHasUpg(e, "bunker_medic_station_mp") then upgHeal = 1 end
+                else
+                    bunkerProg = 1
+                    if incEid == 0 then
+                        local pos = Entity_GetPosition(e)
+                        incEid, incX, incZ = eid, pos.x, pos.z
+                    end
+                end
+            else
+                for t = 1, 4 do
+                    if btbl[t] and short == btbl[t].bp then
+                        if pending and pending.tier == t then buildingObserved = true end
+                        if not GYM_STATE.foundations[eid] then
+                            GYM_STATE.foundations[eid] = true
+                            Gym_EmitLog(string.format("BUILD_SEEN t=%.1f tier=%d eid=%d progress=%.4f",tSec,t,eid,prog))
+                        end
+                        if prog >= 1 then
+                            Gym_BuildComplete(e,eid,t,prog,tSec)
+                            if math.floor(bDoneMask / (2 ^ t)) % 2 == 0 then
+                                bDoneMask = bDoneMask + (2 ^ t)
+                            end
+                            bEid[t] = eid
+                            -- Only completed own producers. Do not confuse foundation
+                            -- progress with damage or read through fog of war.
+                            do
+                                local hpOk, hp = pcall(Entity_GetHealth,e)
+                                local pos = Entity_GetPosition(e)
+                                if hpOk and hp ~= nil then
+                                    table.insert(bLines, string.format("B|%d|%d|%.1f|%.1f|%.1f",
+                                        t,eid,pos.x,pos.z,hp))
+                                end
+                            end
+                        else
+                            if math.floor(bProgMask / (2 ^ t)) % 2 == 0 then
+                                bProgMask = bProgMask + (2 ^ t)
+                            end
+                            if incEid == 0 then
+                                local pos = Entity_GetPosition(e)
+                                incEid, incX, incZ = eid, pos.x, pos.z
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    if pending and (buildingObserved or tSec >= pending.untilT) then
+        if not buildingObserved then
+            Gym_EmitLog(string.format("BUILD_UNCONFIRMED t=%.1f tier=%d sid=%d",tSec,pending.tier,pending.sid))
+        end
+        GYM_STATE.pending_build = nil
+    end
+    if phaseDoneMask ~= (GYM_STATE.last_phase or 0) then
+        Gym_EmitLog(string.format("PHASE_OBS t=%.1f mask=%d",tSec,phaseDoneMask))
+        GYM_STATE.last_phase = phaseDoneMask
+    end
+
+    -- Own squads
+    local ownSqMap = {}
+    local curOwnAlive = {}
+    local sLines = {}
+    local ownMap = GYM_UNIT_NAME_TO_IDX[GYM_OWN_FACTION]
+    local qSg = SGroup_CreateIfNotFound("__gym_q_sg")
+    local sgOwn = Player_GetSquads(own_p)
+    for i = 1, SGroup_CountSpawned(sgOwn) do
+        local sq = SGroup_GetSpawnedSquadAt(sgOwn, i)
+        if sq ~= nil then
+            local sid = Squad_GetGameID(sq)
+            ownSqMap[sid] = sq
+            curOwnAlive[sid] = true
+            local short = Gym_ShortBP(Squad_GetBlueprint(sq))
+            if not GYM_STATE.seen_own_sq[sid] then
+                GYM_STATE.seen_own_sq[sid] = true
+                if not GYM_STATE.first_sample then
+                    GYM_STATE.units_done = GYM_STATE.units_done + 1
+                    if ownMap[short] ~= nil then GYM_STATE.retry_prod[ownMap[short]] = nil end
+                    Gym_EmitLog(string.format("UNIT_SEEN t=%.1f sid=%d bp=%s pop=%d",tSec,sid,short,pop))
+                end
+            end
+            local uidx = ownMap[short]
+            if uidx == nil then uidx = 1 end
+            local pos = Squad_GetPosition(sq)
+            local hpF = Squad_GetHealthPercentage(sq) or 1.0
+            local mod = Squad_Count(sq) or 1
+            local maxMod = Squad_GetMax(sq) or mod
+            local supOk, supp = pcall(Squad_GetSuppression, sq); if not supOk or supp == nil then supp = 0.0 end
+            local retOk, ret = pcall(Squad_IsRetreating, sq); ret = (retOk and ret) and 1 or 0
+            local uaOk, ua = pcall(Squad_IsUnderAttack, sq, 5)
+            local atOk, at = pcall(Squad_IsAttacking, sq, 5)
+            local cmb = ((uaOk and ua) or (atOk and at)) and 1 or 0
+            local covOk, cov = pcall(Squad_GetCoverLevel, sq); cov = (covOk and cov ~= nil and cov > 0) and 1 or 0
+            local movOk, mov = pcall(Squad_IsMoving, sq); mov = (movOk and mov) and 1 or 0
+            local capOk, cap = pcall(Squad_IsCapturingStrategicPoint, sq); cap = (capOk and cap) and 1 or 0
+            if (GYM_OWN_FACTION == "soviet" or GYM_OPP_DIFF == 3) and cap == 0 and SQUADSTATEID_Capture ~= nil then
+                local cmdOk, cmd = pcall(Squad_GetActiveCommand, sq)
+                if cmdOk and cmd == SQUADSTATEID_Capture then cap = 1 end
+            end
+            local garOk, gar = pcall(Squad_IsInHoldEntity, sq); gar = (garOk and gar) and 1 or 0
+            local vetOk, vet = pcall(Squad_GetVeterancyRank, sq); if not vetOk or vet == nil then vet = 0 end
+            local dx = pos.x - GYM_STATE.own_hq_pos.x
+            local dz = pos.z - GYM_STATE.own_hq_pos.z
+            local nearHq = ((dx * dx + dz * dz) < 1600.0) and 1 or 0
+            local canReinf = (nearHq == 1 and mod < maxMod and ret == 0) and 1 or 0
+            local hasUpg, blocked, queue, setup = 0,0,0,0
+            if GYM_OPP_DIFF==3 then
+                hasUpg=Gym_Confirmed(sq,sid,uidx,tSec)
+                blocked=tSec < (GYM_STATE.squpg_cd_until[sid] or 0) and 1 or 0
+                local qok,q=pcall(Squad_GetProductionQueueSize,sq)
+                queue=qok and tonumber(q) or 0
+                local sok,sv=pcall(Squad_HasSetupWeapon,sq)
+                setup=(sok and sv) and 1 or 0
+                if GYM_STATE.ability_watch[sid] then
+                    local active,cmd=pcall(Squad_GetActiveCommand,sq)
+                    if active and cmd and cmd==SQUADSTATEID_Ability then
+                        Gym_EmitLog(string.format("CAST_ACTIVE t=%.1f sid=%d",tSec,sid))
+                        GYM_STATE.ability_watch[sid]=nil
+                    elseif tSec-GYM_STATE.ability_watch[sid]>6 then GYM_STATE.ability_watch[sid]=nil end
+                end
+            elseif GYM_OWN_FACTION == "soviet" then
+                if uidx == 0 and (Gym_SafeSquadHasUpg(sq, "engineer_flamethrower_mp") or tSec < (GYM_STATE.squpg_cd_until[sid] or 0)) then hasUpg = 1 end
+                -- T4 normally grants mobilize_reserves_mp. Never add it via script.
+                if uidx == 1 and (Gym_SafeSquadHasUpg(sq,"mobilize_reserves_conscript")
+                    or tSec < (GYM_STATE.squpg_cd_until[sid] or 0)) then hasUpg = 1 end
+            else
+                if (uidx == 0 and Gym_SafeSquadHasUpg(sq, "pioneer_flamethrower_mp"))
+                    or (uidx == 1 and Gym_SafeSquadHasUpg(sq, "grenadier_mg42_lmg_mp"))
+                    or (uidx == 5 and Gym_SafeSquadHasUpg(sq, "panzer_grenadier_panzershreck_atw_item_mp"))
+                    or (tSec < (GYM_STATE.squpg_cd_until[sid] or 0)) then
+                    hasUpg = 1
+                end
+            end
+            local busyBuild = 0
+            if uidx == 0 then
+                SGroup_Clear(qSg); SGroup_Add(qSg, sq)
+                local cbOk, cb = pcall(SGroup_IsConstructingBuilding, qSg, true)
+                if (cbOk and cb == true) or (pending and pending.sid == sid and tSec < pending.untilT) then
+                    busyBuild = 1
+                end
+            end
+            table.insert(sLines, string.format("S|%d|%d|%.1f|%.1f|%.2f|%d|%d|%.2f|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d",
+                sid, uidx, pos.x, pos.z, hpF, mod, maxMod, supp, ret, cmb, cov, mov, cap, gar, vet, hasUpg, canReinf, nearHq, busyBuild, blocked,queue,setup))
+        end
+    end
+    for sid, _ in pairs(GYM_STATE.prev_own_alive) do
+        if not curOwnAlive[sid] then GYM_STATE.l_sq = GYM_STATE.l_sq + 1 end
+    end
+    if GYM_STATE.pending_build and not curOwnAlive[GYM_STATE.pending_build.sid] then
+        Gym_EmitLog(string.format("BUILD_UNCONFIRMED t=%.1f tier=%d sid=%d reason=builder_lost",
+            tSec, GYM_STATE.pending_build.tier, GYM_STATE.pending_build.sid))
+        GYM_STATE.pending_build = nil
+    end
+    GYM_STATE.prev_own_alive = curOwnAlive
+    GYM_STATE.first_sample = false
+
+    -- Visible enemy squads (100% authentic Fog of War!)
+    local enSqMap = {}
+    local curOppAlive = {}
+    local eLines = {}
+    local oppFac = (GYM_OWN_FACTION == "soviet") and "german" or "soviet"
+    local oppMap = GYM_UNIT_NAME_TO_IDX[oppFac]
+    local sgOpp = Player_GetSquads(opp_p)
+    for i = 1, SGroup_CountSpawned(sgOpp) do
+        local esq = SGroup_GetSpawnedSquadAt(sgOpp, i)
+        if esq ~= nil then
+            local sid = Squad_GetGameID(esq)
+            local short = Gym_ShortBP(Squad_GetBlueprint(esq))
+            local uidx = oppMap[short] or -1
+            local isVeh = (string.find(short, "tank", 1, true) or string.find(short, "panzer", 1, true)
+                or string.find(short, "stug", 1, true) or string.find(short, "ostwind", 1, true)
+                or string.find(short, "panther", 1, true) or string.find(short, "tiger", 1, true)
+                or string.find(short, "t_34", 1, true) or string.find(short, "t-70", 1, true)
+                or string.find(short, "su-", 1, true) or string.find(short, "scout", 1, true)
+                or short == "kv-2_mp" or short == "kv-8_mp" or short == "katyusha_bm-13n_squad_mp"
+                or string.find(short, "halftrack", 1, true)) and 1 or 0
+            -- "panzer_grenadier" is infantry, despite its name. Prefer
+            -- exact known roster indices over substring matching for both sides.
+            if uidx >= 0 then
+                if oppFac == "soviet" then
+                    isVeh = (uidx == 3 or (uidx >= 8 and uidx <= 11) or uidx == 14) and 1 or 0
+                else
+                    isVeh = ((uidx >= 7 and uidx <= 11) or uidx >= 13) and 1 or 0
+                end
+            end
+            if GYM_OPP_DIFF==3 and (short=="brummbar_squad_mp" or short=="isu-152_mp" or short=="is-2_mp") then isVeh=1 end
+            curOppAlive[sid] = isVeh
+            do
+                if GYM_STATE.seen_opp_sq[sid] and GYM_STATE.prev_opp_alive[sid] == nil then
+                    if GYM_AUDIT then Gym_EmitLog(string.format("RETURN_OPP t=%.1f sid=%d bp=%s", tSec,sid,short)) end
+                    local prior = GYM_STATE.counted_exits[sid]
+                    if prior ~= nil then
+                        GYM_STATE.k_sq = GYM_STATE.k_sq - 1
+                        GYM_STATE.k_veh = GYM_STATE.k_veh - prior
+                        GYM_STATE.counted_exits[sid] = nil
+                    end
+                end
+                GYM_STATE.seen_opp_sq[sid] = short
+            end
+            local seeOk, canSee = pcall(Player_CanSeeSquad, own_p, esq, ANY)
+            if seeOk and canSee and not Gym_IsAirObject(short) then
+                if not GYM_STATE.visible_opp[sid] then
+                    GYM_STATE.visible_opp[sid] = true
+                    Gym_EmitLog(string.format("OPP_VISIBLE t=%.1f sid=%d bp=%s veh=%d",tSec,sid,short,isVeh))
+                end
+                enSqMap[sid] = esq
+                local pos = Squad_GetPosition(esq)
+                local hpF = Squad_GetHealthPercentage(esq) or 1.0
+                local isHmg = (string.find(short, "mg42", 1, true) or string.find(short, "maxim", 1, true)) and 1 or 0
+                if GYM_OPP_DIFF==3 and string.find(short,"heavy_machine_gun",1,true) then isHmg=1 end
+                local isAt = (string.find(short, "pak", 1, true) or string.find(short, "zis", 1, true)) and 1 or 0
+                local isMor = string.find(short, "mortar", 1, true) and 1 or 0
+                local supOk, supp = pcall(Squad_GetSuppression, esq); if not supOk or supp == nil then supp = 0.0 end
+                table.insert(eLines, string.format("E|%d|%d|%.1f|%.1f|%.2f|%d|%d|%d|%d|%.2f",
+                    sid, uidx, pos.x, pos.z, hpF, isVeh, isHmg, isAt, isMor, supp))
+            end
+        end
+    end
+    for sid, wasVeh in pairs(GYM_STATE.prev_opp_alive) do
+        if curOppAlive[sid] == nil then
+            if GYM_AUDIT then Gym_EmitLog(string.format("EXIT_OPP t=%.1f sid=%d bp=%s", tSec,sid,GYM_STATE.seen_opp_sq[sid])) end
+            -- A roster exit is a proxy, not an attributable kill. Do not
+            -- count aircraft despawning after a supply drop or air strike.
+            if not Gym_IsAirObject(GYM_STATE.seen_opp_sq[sid]) then
+                GYM_STATE.k_sq = GYM_STATE.k_sq + 1
+                if wasVeh == 1 then GYM_STATE.k_veh = GYM_STATE.k_veh + 1 end
+                GYM_STATE.counted_exits[sid] = wasVeh
+            end
+        end
+    end
+    GYM_STATE.prev_opp_alive = curOppAlive
+
+    -- Map strategic/VP/fuel/munition points (MUST compare Player_GetID, NOT Lua userdata pointers!)
+    local ownPid = Player_GetID(own_p)
+    local oppPid = Player_GetID(opp_p)
+    local ptEntMap = {}
+    local pLines = {}
+    for _, pt in ipairs(GYM_STATE.points) do
+        if pt.ent ~= nil then
+            ptEntMap[pt.eid] = pt.ent
+            local ownIdx = -1
+            local wOk, isWorld = pcall(World_OwnsEntity, pt.ent)
+            if not (wOk and isWorld == true) then
+                local oOk, owner = pcall(Entity_GetPlayerOwner, pt.ent)
+                if oOk and owner ~= nil then
+                    local pidOk, pid = pcall(Player_GetID, owner)
+                    if pidOk and pid ~= nil then
+                        if pid == ownPid then ownIdx = 0
+                        elseif pid == oppPid then ownIdx = 1 end
+                    end
+                end
+            end
+            local inSup = (ownIdx == 0) and 1 or 0
+            if ownIdx==0 and GYM_OWN_FACTION=="german" and GYM_OPP_DIFF==3 then
+                local ok, connected = pcall(World_IsInSupply, own_p, Entity_GetPosition(pt.ent))
+                if ok and connected==false then inSup=0 end
+            end
+            table.insert(pLines, string.format("P|%d|%d|%.1f|%.1f|%d|%d",
+                pt.kind, ownIdx, pt.x, pt.z, pt.eid, inSup))
+        end
+    end
+
+    local hLine = string.format(
+        "H|%.1f|%.1f|%.1f|%.1f|%.1f|%.1f|%.1f|%.1f|%.1f|%.1f|%.1f|%.1f|%.1f|%.1f|%.1f|%.1f|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%.1f|%.1f|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d",
+        tSec, math.floor(mp), math.floor(fu), math.floor(mu), mpr * 60.0, fur * 60.0, mur * 60.0,
+        pop, popCap, ovp, evp, hqHp,
+        GYM_STATE.own_hq_pos.x, GYM_STATE.own_hq_pos.z,
+        GYM_STATE.opp_hq_pos.x, GYM_STATE.opp_hq_pos.z,
+        bDoneMask, bProgMask,
+        bEid[0], bEid[1], bEid[2], bEid[3], bEid[4],
+        phaseDoneMask, phaseProg, bunkerDoneEid, bunkerProg,
+        incEid, incX, incZ,
+        upgHeal, upgSnare, qLen,
+        GYM_STATE.k_sq, GYM_STATE.l_sq, GYM_STATE.k_veh,
+        GYM_STATE.total_built, GYM_STATE.units_done, GYM_STATE.cmds_ok, GYM_STATE.cmds_fail)
+
+    local blockUnits, blockTech = 0, 0
+    for u, untilT in pairs(GYM_STATE.retry_prod) do
+        if tSec < untilT then blockUnits = blockUnits + 2^u end
+    end
+    -- A paid queue can disappear without an entry on the roster. Apply
+    -- the spending limit independently of the short production retry timer.
+    if GYM_OWN_FACTION=="german" and GYM_OPP_DIFF==3 then
+        for u, n in pairs(GYM_STATE.support_paid) do
+            if n >= (u==2 and 1 or 2) and math.floor(blockUnits / 2^u) % 2 == 0 then
+                blockUnits = blockUnits + 2^u
+            end
+        end
+    end
+    for ph, untilT in pairs(GYM_STATE.retry_phase) do
+        if tSec < untilT and math.floor(phaseDoneMask / 2^ph) % 2 == 0 then blockTech = blockTech + 2^ph end
+    end
+    local upgBusy = 0
+    for _, untilT in pairs(GYM_STATE.retry_upg) do if tSec < untilT then upgBusy = 1 end end
+    local parts = { hLine, string.format("X|%d|%d|%d|%d",blockUnits,blockTech,GYM_STATE.pending_build and 1 or 0,upgBusy) }
+    if GYM_OWN_FACTION == "soviet" then
+        parts[2] = parts[2] .. (Gym_SafePlayerHasUpg(own_p,"mobilize_reserves_mp") and "|1" or "|0")
+    end
+    if GYM_OPP_DIFF==3 and (not GYM_STATE.check_time or tSec>=GYM_STATE.check_time) then
+        GYM_STATE.check_time=tSec+60
+        local names=GYM_OWN_FACTION=="soviet" and {"guard_troops","t34_85_unlock","conscript_ptrs"} or {"tank_commander"}
+        local flags={}
+        for _,name in ipairs(names) do
+            table.insert(flags,name.."="..tostring(Gym_SafePlayerHasUpg(own_p,name)))
+        end
+        Gym_EmitLog(string.format("DOCTRINE t=%.1f %s",tSec,table.concat(flags," ")))
+    end
+    for _, l in ipairs(bLines) do table.insert(parts, l) end
+    for _, l in ipairs(pLines) do table.insert(parts, l) end
+    for _, l in ipairs(sLines) do table.insert(parts, l) end
+    for _, l in ipairs(eLines) do table.insert(parts, l) end
+    local obsStr = table.concat(parts, "\n")
+
+    local callOk, cmdStr = pcall(Gym_Step, obsStr)
+    if not callOk then
+        Gym_EmitLog("Gym_Step ERR: " .. tostring(cmdStr))
+    elseif cmdStr ~= nil and cmdStr ~= "" then
+        local exOk, exErr = pcall(Gym_ExecCommands, cmdStr, own_p, opp_p, ownSqMap, ownEntMap, enSqMap, ptEntMap)
+        if not exOk then Gym_EmitLog("Gym_ExecCommands ERR: " .. tostring(exErr)) end
+    end
+end
+
+function Gym_TickSafe()
+    local ok, err = pcall(Gym_Tick)
+    if not ok then Gym_EmitLog("Gym_Tick ERR: " .. tostring(err)) end
+end
+
+function Gym_Init()
+    if GYM_STATE.initialized then return end
+    local own_p, opp_p = Gym_FindPlayers()
+    if own_p == nil or opp_p == nil then
+        Gym_EmitLog("Gym_Init FAILED: own_p=" .. tostring(own_p) .. " opp_p=" .. tostring(opp_p))
+        return
+    end
+    GYM_STATE.own_player = own_p
+    GYM_STATE.opp_player = opp_p
+    GYM_STATE.own_team = tonumber(Player_GetTeam(own_p)) or 0
+    GYM_STATE.own_hq_pos = Gym_FindHqPos(own_p)
+    GYM_STATE.opp_hq_pos = Gym_FindHqPos(opp_p)
+    Gym_CacheMapPoints()
+
+    if GYM_TWO_SLOT then
+        local n = World_GetPlayerCount()
+        local human, other = Player_IsHuman(own_p), Player_IsHuman(opp_p)
+        local opponentAI = AI_IsAIPlayer(opp_p)
+        Gym_EmitLog(string.format("DUEL_ROSTER players=%d ownHuman=%s oppHuman=%s oppIsAI=%s",
+            n, tostring(human), tostring(other), tostring(opponentAI)))
+        if n ~= 2 or human ~= true or other ~= false or opponentAI ~= true
+           or GYM_STATE.own_team ~= 0 or Player_GetTeam(opp_p) ~= 1 then
+            Gym_EmitLog("FATAL_DUEL_ROSTER")
+            return
+        end
+    end
+    -- Strict role separation: Model controls own_p (AI OFF); Real Built-in AI controls opp_p at GYM_OPP_DIFF!
+    pcall(AI_Enable, own_p, false)
+    pcall(AI_Enable, opp_p, true)
+    pcall(AI_SetDifficulty, opp_p, GYM_OPP_DIFF)
+
+    -- Hard fail-closed verification that opponent is a genuine engine AI Player at EXACT requested difficulty!
+    local isAiOk, oppIsAi = pcall(AI_IsAIPlayer, opp_p)
+    local enAiOk, oppAiEn = pcall(AI_IsEnabled, opp_p)
+    local gdOk, actualDiff = pcall(AI_GetDifficulty, opp_p)
+    actualDiff = (gdOk and tonumber(actualDiff)) or -1
+    Gym_EmitLog(string.format("OPP_AI_VERIFIED oppPid=%d isAI=%s aiEnabled=%s reqDiff=%d actualDiff=%d",
+        Player_GetID(opp_p), tostring(isAiOk and oppIsAi), tostring(enAiOk and oppAiEn), GYM_OPP_DIFF, actualDiff))
+    if not (isAiOk and oppIsAi == true and enAiOk and oppAiEn == true and actualDiff == GYM_OPP_DIFF) then
+        Gym_EmitLog("FATAL_OPP_NOT_REAL_AI: refusing to run against non-AI or wrong-difficulty opponent!")
+        return
+    end
+
+    local ownOk, enabled = pcall(AI_IsEnabled, own_p)
+    Gym_EmitLog(string.format("OWN_CONTROL pid=%d team=%d race=%s aiEnabled=%s oppRace=%s",
+        Player_GetID(own_p),GYM_STATE.own_team,Player_GetRaceName(own_p),tostring(enabled),Player_GetRaceName(opp_p)))
+    if not ownOk or enabled ~= false or Player_GetTeam(own_p) == Player_GetTeam(opp_p) then
+        Gym_EmitLog("FATAL_OWN_AI_STATE")
+        return
+    end
+    -- Diagnostic only. None of the opponent's economics enter the observations.
+    local ownDiffOk, ownDiff = pcall(AI_GetDifficulty,own_p)
+    local myRateOk, myRate = pcall(Player_GetResourceRate,own_p,RT_Fuel)
+    local theirRateOk, theirRate = pcall(Player_GetResourceRate,opp_p,RT_Fuel)
+    Gym_EmitLog(string.format("SLOT_RATES ownDiff=%d ownFuel=%.2f oppFuel=%.2f oppTeam=%d",
+        (ownDiffOk and tonumber(ownDiff)) or -1, ((myRateOk and myRate) or 0)*60,
+        ((theirRateOk and theirRate) or 0)*60, Player_GetTeam(opp_p)))
+    if GYM_OPP_DIFF==3 then
+        local expectedOwn = GYM_TWO_SLOT and 0 or 1
+        if not myRateOk or math.abs(myRate*60-4)>0.02 or not ownDiffOk or ownDiff~=expectedOwn then
+            Gym_EmitLog("FATAL_NONSTANDARD_OWN_RATE")
+            return
+        end
+    end
+    -- Log starting entities & squads once for verification
+    local eNames = {}
+    local eg0 = Player_GetEntities(own_p)
+    for i = 1, EGroup_CountSpawned(eg0) do
+        table.insert(eNames, Gym_ShortBP(Entity_GetBlueprint(EGroup_GetSpawnedEntityAt(eg0, i))))
+    end
+    local sNames = {}
+    local sg0 = Player_GetSquads(own_p)
+    for i = 1, SGroup_CountSpawned(sg0) do
+        table.insert(sNames, Gym_ShortBP(Squad_GetBlueprint(SGroup_GetSpawnedSquadAt(sg0, i))))
+    end
+    Gym_EmitLog(string.format("Gym_Init OK fac=%s diff=%d ownTeam=%d pts=%d hq=(%.1f,%.1f) ents=[%s] sqs=[%s]",
+        GYM_OWN_FACTION, GYM_OPP_DIFF, GYM_STATE.own_team, table.getn(GYM_STATE.points),
+        GYM_STATE.own_hq_pos.x, GYM_STATE.own_hq_pos.z,
+        table.concat(eNames, ","), table.concat(sNames, ",")))
+
+    GYM_STATE.initialized = true
+    Rule_AddInterval(Gym_TickSafe, 1.5)
+    Rule_AddInterval(Gym_CheckAndNotifyEnd, 2.0)
+end

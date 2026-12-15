@@ -1,22 +1,24 @@
 /*
    CoH2 Dual-Brain CfC Liquid Neural Network + Sparse Top-2 Mixture-of-Experts Core
    --------------------------------------------------------------------------------
-   Pure C11, zero external dependencies, deterministic, L2-cache resident (~233 KB/faction).
+   Pure C11, zero external dependencies, deterministic, L2-cache resident (~383 KB/faction).
    Shared verbatim between:
      1. Headless High-Fidelity C11 CoH2 Simulator & Multi-Core Online Trainer (coh2_trainer.c)
-     2. Live RelicCoH2.exe Python Bridge via ctypes DLL (coh2_live_dll.c + live_play.py)
+     2. Live RelicCoH2.exe Python Bridge via ctypes DLL (coh2_live_dll.c + live_bridge.py)
 
-   Architecture per faction (Soviet & Ostheer trained independently, 58,416 params/faction):
-     1. Macro Commander Brain (CfC LNN 48->48 + Sparse Top-2 of 8 MoE Experts 48->48->24):
+   Architecture per faction (Soviet & Ostheer trained independently, 97,961 params/faction):
+     1. Macro Commander Brain (CfC LNN 52->64 + Sparse Top-2 of 8 MoE Experts 64->64->30, 64,376 params):
         - Continuous-time liquid memory over match tempo, tech timing & FOW army tracking.
-        - Outputs: [0..3] tech buildings T1..T4, [4..15] 12 unit production logits,
-                   [16] reinforce priority, [17] fuel-save gate, [18] upgrade priority,
-                   [19..23] 5-dim strategic context broadcast to every squad micro brain.
-     2. Micro Tactical Squad Brain (CfC LNN 36->32 + Sparse Top-2 of 8 MoE Experts 32->40->16):
+        - Outputs: [0..3] tech buildings/phases T1..T4, [4..18] 15 unit production logits,
+                   [19] reinforce gate, [20] fuel-save gate, [21] upgrade gate, [22] cmd ability gate,
+                   [23] tech urgency, [24] anti-armor urgency, [25..29] 5-dim strategic context to Micro.
+     2. Micro Tactical Squad Brain (CfC LNN 48->44 + Sparse Top-2 of 8 MoE Experts 44->48->16, 32,096 params):
         - Per-squad persistent continuous-time liquid state (tracks suppression, flanking, threat).
         - Outputs: [0..11] 12 tactical order mode logits (VP/Fuel/Territory/Cutoff/Attack/
                    FlankL/FlankR/Cover/GarrisonSetup/KiteReverse/Retreat/SupportRepair),
                    [12] ability trigger, [13] target priority bias, [14] range pref, [15] aggro.
+     3. Per-Point Residual Scorer Head (60->24->1 MLP, 1,489 params, zero-init W2/b2):
+        - Scores legal map capture candidates using squad CfC state + 16 FOW-clean public features.
 */
 #ifndef COH2_LNN_MOE_H
 #define COH2_LNN_MOE_H
@@ -27,54 +29,73 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <io.h>
+#include <windows.h>
+#endif
 
 enum {
-  /* Macro Commander LNN-MoE (v3: 15 units incl. 3 Commander units + Commander Doctrine & Off-Map Ability!) */
+  /* Macro Commander LNN-MoE (v7.0: 64-dim CfC + 8x 64-hid Top-2 MoE -> 64,376 params) */
   MAC_IN         = 52,
-  MAC_H          = 48,
-  MAC_CAT        = (MAC_IN + MAC_H), /* 100 */
+  MAC_H          = 64,
+  MAC_CAT        = (MAC_IN + MAC_H), /* 116 */
   MAC_EXPERTS    = 8,
-  MAC_EXP_HID    = 48,
+  MAC_EXP_HID    = 64,
   MAC_OUT        = 30,
   MAC_CTX_DIM    = 5,  /* outputs [25..29] passed to Micro */
 
-  MAC_WF         = (MAC_H * MAC_CAT),       /* 4608 */
-  MAC_BF         = MAC_H,                   /* 48 */
-  MAC_WG         = (MAC_H * MAC_CAT),       /* 4608 */
-  MAC_BG         = MAC_H,                   /* 48 */
-  MAC_RW         = (MAC_EXPERTS * MAC_H),   /* 384 */
+  MAC_WF         = (MAC_H * MAC_CAT),       /* 7424 */
+  MAC_BF         = MAC_H,                   /* 64 */
+  MAC_WG         = (MAC_H * MAC_CAT),       /* 7424 */
+  MAC_BG         = MAC_H,                   /* 64 */
+  MAC_RW         = (MAC_EXPERTS * MAC_H),   /* 512 */
   MAC_RB         = MAC_EXPERTS,             /* 8 */
-  MAC_E_W1       = (MAC_EXP_HID * MAC_H),   /* 2304 */
-  MAC_E_B1       = MAC_EXP_HID,             /* 48 */
-  MAC_E_W2       = (MAC_OUT * MAC_EXP_HID), /* 1152 */
-  MAC_E_B2       = MAC_OUT,                 /* 24 */
-  MAC_E_STRIDE   = (MAC_E_W1 + MAC_E_B1 + MAC_E_W2 + MAC_E_B2), /* 3528 */
+  MAC_E_W1       = (MAC_EXP_HID * MAC_H),   /* 4096 */
+  MAC_E_B1       = MAC_EXP_HID,             /* 64 */
+  MAC_E_W2       = (MAC_OUT * MAC_EXP_HID), /* 1920 */
+  MAC_E_B2       = MAC_OUT,                 /* 30 */
+  MAC_E_STRIDE   = (MAC_E_W1 + MAC_E_B1 + MAC_E_W2 + MAC_E_B2), /* 6110 */
   MAC_PARAMS     = (MAC_WF + MAC_BF + MAC_WG + MAC_BG + MAC_RW + MAC_RB +
-                    MAC_EXPERTS * MAC_E_STRIDE), /* 37928 */
+                    MAC_EXPERTS * MAC_E_STRIDE), /* 64376 */
 
-  /* Micro Squad LNN-MoE */
-  MIC_IN         = 36,
-  MIC_H          = 32,
-  MIC_CAT        = (MIC_IN + MIC_H), /* 68 */
+  /* Micro Squad LNN-MoE (v7.0: 48-dim Pro-Vision FOW-clean sensors + 44-dim CfC + 8x 48-hid MoE -> 32,096 params) */
+  MIC_IN         = 48,
+  MIC_H          = 44,
+  MIC_CAT        = (MIC_IN + MIC_H), /* 92 */
   MIC_EXPERTS    = 8,
-  MIC_EXP_HID    = 40,
+  MIC_EXP_HID    = 48,
   MIC_OUT        = 16,
 
-  MIC_WF         = (MIC_H * MIC_CAT),       /* 2176 */
-  MIC_BF         = MIC_H,                   /* 32 */
-  MIC_WG         = (MIC_H * MIC_CAT),       /* 2176 */
-  MIC_BG         = MIC_H,                   /* 32 */
-  MIC_RW         = (MIC_EXPERTS * MIC_H),   /* 256 */
+  MIC_WF         = (MIC_H * MIC_CAT),       /* 4048 */
+  MIC_BF         = MIC_H,                   /* 44 */
+  MIC_WG         = (MIC_H * MIC_CAT),       /* 4048 */
+  MIC_BG         = MIC_H,                   /* 44 */
+  MIC_RW         = (MIC_EXPERTS * MIC_H),   /* 352 */
   MIC_RB         = MIC_EXPERTS,             /* 8 */
-  MIC_E_W1       = (MIC_EXP_HID * MIC_H),   /* 1280 */
-  MIC_E_B1       = MIC_EXP_HID,             /* 40 */
-  MIC_E_W2       = (MIC_OUT * MIC_EXP_HID), /* 640 */
+  MIC_E_W1       = (MIC_EXP_HID * MIC_H),   /* 2112 */
+  MIC_E_B1       = MIC_EXP_HID,             /* 48 */
+  MIC_E_W2       = (MIC_OUT * MIC_EXP_HID), /* 768 */
   MIC_E_B2       = MIC_OUT,                 /* 16 */
-  MIC_E_STRIDE   = (MIC_E_W1 + MIC_E_B1 + MIC_E_W2 + MIC_E_B2), /* 1976 */
+  MIC_E_STRIDE   = (MIC_E_W1 + MIC_E_B1 + MIC_E_W2 + MIC_E_B2), /* 2944 */
   MIC_PARAMS     = (MIC_WF + MIC_BF + MIC_WG + MIC_BG + MIC_RW + MIC_RB +
-                    MIC_EXPERTS * MIC_E_STRIDE), /* 20488 */
+                    MIC_EXPERTS * MIC_E_STRIDE), /* 32096 */
 
-  COH2_LNN_MOE_PARAMS = (MAC_PARAMS + MIC_PARAMS) /* 58416 */
+  COH2_BASE_PARAMS = (MAC_PARAMS + MIC_PARAMS), /* 96472 (v7.0/v7.1 backward-compatible base!) */
+
+  /* Model-Only Learnable Per-Point Residual Scorer Head (zero-init output layer -> 1,489 params!) */
+  PT_FEAT        = 16,
+  PT_IN          = (MIC_H + PT_FEAT), /* 60 */
+  PT_HID         = 24,
+  PT_W1          = (PT_HID * PT_IN),  /* 1440 */
+  PT_B1          = PT_HID,            /* 24 */
+  PT_W2          = PT_HID,            /* 24 (zero-initialized!) */
+  PT_B2          = 1,                 /* 1  (zero-initialized!) */
+  PT_PARAMS      = (PT_W1 + PT_B1 + PT_W2 + PT_B2), /* 1489 */
+
+  COH2_LNN_MOE_PARAMS = (COH2_BASE_PARAMS + PT_PARAMS) /* 97961 */
 };
 
 typedef struct {
@@ -115,12 +136,9 @@ static inline float coh2_clampf(float v, float lo, float hi) {
   return v < lo ? lo : (v > hi ? hi : v);
 }
 
-/* Fast accurate tanh approximation (< 0.002 max error, ~3x faster than libm tanhf in tight loops) */
+/* Exact smooth C^inf tanh (eliminates rational approx 0.023 error & 4.5 discontinuity, matches Python math.tanh 1:1) */
 static inline float coh2_fast_tanhf(float x) {
-  if (x > 4.5f) return 1.0f;
-  if (x < -4.5f) return -1.0f;
-  float x2 = x * x;
-  return x * (27.0f + x2) / (27.0f + 9.0f * x2);
+  return tanhf(x);
 }
 
 static inline void coh2_eval_expert(const float *exp_w, int in_dim, int hid_dim, int out_dim,
@@ -275,6 +293,45 @@ static inline void coh2_micro_step(const Coh2LnnMoeModel *m, Coh2MicroState *st,
   }
 }
 
+/* Model-Only Per-Point Residual Scorer: scores candidate map points using squad CfC hidden state + 16 FOW-clean features!
+   Output layer W2/b2 is zero-initialized -> identically 0.0f on legacy 96,472-param checkpoints (exact baseline preservation!). */
+static inline float coh2_point_score_residual(const Coh2LnnMoeModel *m,
+                                              const float sq_h[MIC_H],
+                                              const float pf[PT_FEAT]) {
+  const float *base = m->w + COH2_BASE_PARAMS;
+  const float *W1 = base;
+  const float *b1 = W1 + PT_W1;
+  const float *W2 = b1 + PT_B1;
+  const float *b2 = W2 + PT_W2;
+  float inp[PT_IN];
+  for (int i = 0; i < MIC_H; ++i) inp[i] = sq_h[i];
+  for (int i = 0; i < PT_FEAT; ++i) inp[MIC_H + i] = coh2_clampf(pf[i], -3.0f, 3.0f);
+  float s2 = b2[0];
+  for (int j = 0; j < PT_HID; ++j) {
+    float s1 = b1[j];
+    const float *row = W1 + j * PT_IN;
+    for (int i = 0; i < PT_IN; ++i) s1 += row[i] * inp[i];
+    s2 += W2[j] * coh2_fast_tanhf(s1);
+  }
+  return 6.0f * coh2_fast_tanhf(s2);
+}
+
+static inline void coh2_init_point_scorer_zero(Coh2LnnMoeModel *m, uint64_t seed) {
+  uint64_t s = seed ? seed : 0xA5A55A5A13579BDFULL;
+  float *base = m->w + COH2_BASE_PARAMS;
+  float sc = 0.8f / sqrtf((float)PT_IN);
+  for (int i = 0; i < PT_W1; ++i) {
+    s ^= s >> 12; s ^= s << 25; s ^= s >> 27;
+    uint64_t u = s * 0x2545F4914F6CDD1DULL;
+    float f1 = (float)((u & 0xFFFFu)) / 65536.0f;
+    float f2 = (float)(((u >> 16) & 0xFFFFu)) / 65536.0f;
+    float f3 = (float)(((u >> 32) & 0xFFFFu)) / 65536.0f;
+    base[i] = (f1 + f2 + f3 - 1.5f) * 2.0f * sc;
+  }
+  /* Zero-init b1, W2, b2 -> exact 0.0f residual at initialization! */
+  memset(base + PT_W1, 0, sizeof(float) * (PT_B1 + PT_W2 + PT_B2));
+}
+
 /* Compute MoE load-balance entropy score [0..1] to prevent expert collapse (unlike legacy 2-expert collapse!) */
 static inline float coh2_moe_balance_score(const Coh2MoeUsage *u) {
   float score = 0.0f;
@@ -314,8 +371,16 @@ typedef struct {
 } Coh2ModelHeader;
 
 static inline bool coh2_model_save(const char *path, const Coh2LnnMoeModel *m) {
-  char tmp[600];
+  if (!path || !path[0] || !m) return false;
+  for (int i = 0; i < COH2_LNN_MOE_PARAMS; ++i) {
+    if (!isfinite(m->w[i])) return false;
+  }
+  char tmp[640];
+#ifdef _WIN32
+  snprintf(tmp, sizeof(tmp), "%.580s.%lu.tmp", path, (unsigned long)GetCurrentProcessId());
+#else
   snprintf(tmp, sizeof(tmp), "%.580s.tmp", path);
+#endif
   FILE *f = fopen(tmp, "wb");
   if (!f) return false;
   Coh2ModelHeader hdr;
@@ -325,13 +390,25 @@ static inline bool coh2_model_save(const char *path, const Coh2LnnMoeModel *m) {
   hdr.generation = m->generation;
   hdr.stage = m->stage;
   hdr.n_params = COH2_LNN_MOE_PARAMS;
-  hdr.best_vs_expert_wr = m->best_vs_expert_wr;
+  hdr.best_vs_expert_wr = isfinite(m->best_vs_expert_wr) ? m->best_vs_expert_wr : 0.0f;
   bool ok = (fwrite(&hdr, sizeof(hdr), 1, f) == 1) &&
-            (fwrite(m->w, sizeof(float), COH2_LNN_MOE_PARAMS, f) == COH2_LNN_MOE_PARAMS);
-  fclose(f);
+            (fwrite(m->w, sizeof(float), COH2_LNN_MOE_PARAMS, f) == COH2_LNN_MOE_PARAMS) &&
+            (fflush(f) == 0);
+#ifdef _WIN32
+  if (ok) { (void)_commit(_fileno(f)); }
+#endif
+  if (fclose(f) != 0) ok = false;
   if (!ok) { remove(tmp); return false; }
-  remove(path);
-  return rename(tmp, path) == 0;
+#ifdef _WIN32
+  if (!MoveFileExA(tmp, path, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+    remove(tmp);
+    return false;
+  }
+  return true;
+#else
+  if (rename(tmp, path) != 0) { remove(tmp); return false; }
+  return true;
+#endif
 }
 
 static inline bool coh2_model_load(const char *path, Coh2LnnMoeModel *m) {
@@ -340,15 +417,29 @@ static inline bool coh2_model_load(const char *path, Coh2LnnMoeModel *m) {
   if (!f) return false;
   Coh2ModelHeader hdr;
   if (fread(&hdr, sizeof(hdr), 1, f) != 1 || memcmp(hdr.magic, "COH2LNNMOE_V1", 13) != 0 ||
-      hdr.n_params != COH2_LNN_MOE_PARAMS) {
+      (hdr.faction != 0 && hdr.faction != 1) ||
+      (hdr.n_params != COH2_LNN_MOE_PARAMS && hdr.n_params != COH2_BASE_PARAMS) ||
+      !isfinite(hdr.best_vs_expert_wr)) {
     fclose(f);
     return false;
   }
-  if (fread(m->w, sizeof(float), COH2_LNN_MOE_PARAMS, f) != COH2_LNN_MOE_PARAMS) {
+  size_t np = (size_t)hdr.n_params;
+  if (fread(m->w, sizeof(float), np, f) != np || fgetc(f) != EOF) {
     fclose(f);
+    memset(m, 0, sizeof(*m));
     return false;
   }
   fclose(f);
+  for (size_t i = 0; i < np; ++i) {
+    if (!isfinite(m->w[i])) {
+      memset(m, 0, sizeof(*m));
+      return false;
+    }
+  }
+  if (hdr.n_params == COH2_BASE_PARAMS) {
+    /* Seamless zero-init upgrade from v7.0/v7.1 96,472-param checkpoints (0.0f initial residual!) */
+    coh2_init_point_scorer_zero(m, 0x517CC1B727220A95ULL ^ ((uint64_t)(hdr.faction + 1) << 32));
+  }
   m->faction = hdr.faction;
   m->generation = hdr.generation;
   m->stage = hdr.stage;
@@ -407,6 +498,7 @@ static inline void coh2_model_init(Coh2LnnMoeModel *m, int faction, uint64_t see
     for (int i = 0; i < MIC_E_W2; ++i) m->w[idx++] = INIT_GAUSS() * sc_ie2 * 0.35f;
     for (int i = 0; i < MIC_E_B2; ++i) m->w[idx++] = 0.0f;
   }
+  coh2_init_point_scorer_zero(m, s ^ 0xA5A55A5A13579BDFULL);
   #undef INIT_NEXT_U
   #undef INIT_F01
   #undef INIT_GAUSS

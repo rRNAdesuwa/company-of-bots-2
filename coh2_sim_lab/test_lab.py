@@ -153,10 +153,116 @@ def test_dll_and_checkpoints() -> None:
         print(f"[PASS] C11 DLL + {name} verified: {info}")
 
 
+def test_t3_construction_and_no_phantom_retreat() -> None:
+    """Regression guard for v6.6 fixes: T3 motorpool_mp must not be vetoed & healthy squads under fire must not phantom-retreat."""
+    repo = LAB_DIR.parent
+    if str(repo) not in sys.path:
+        sys.path.insert(0, str(repo))
+    from live_bridge import observer_row_to_fast_frame
+
+    ckpt = LAB_DIR / "checkpoints" / "soviet_lnn_moe.bin"
+    assert ckpt.exists(), f"Missing checkpoint: {ckpt}"
+    roles = dict(model_player_id=1000, model_player_index=1, model_team=1, enemy_player_id=1001, enemy_team=2)
+    row = dict(
+        seq=50,
+        sample_completed_world_ticks=3600,
+        entities=[
+            dict(id=10, owner_id=1000, x=150.0, y=0.0, z=-100.0, visible=True),
+            dict(id=11, owner_id=1000, x=140.0, y=0.0, z=-95.0, visible=True),
+            dict(id=201, owner_id=1001, x=12.0, y=0.0, z=-12.0, visible=True),
+            dict(id=202, owner_id=1001, x=-5.0, y=0.0, z=-5.0, visible=True),
+        ],
+        own_auxiliary=dict(
+            observer_player_id=1000,
+            game_time=450.0,
+            resources=dict(manpower=240.0, fuel=78.0, munition=60.0),
+            resource_income_rates=dict(manpower=240.0, fuel=15.0, munition=25.0),
+            resource_population=dict(used=42.0, cap=100.0),
+            visible_entity_ids=[201, 202],
+            squads=[
+                dict(id=101, position=[145.0, 0.0, -98.0], entity_ids=[1001, 1002, 1003, 1004]),
+                dict(id=102, position=[135.0, 0.0, -92.0], entity_ids=[1005, 1006, 1007, 1008]),
+                dict(id=103, position=[20.0, 0.0, -20.0], entity_ids=[1011, 1012, 1013, 1014, 1015, 1016]),
+                dict(id=104, position=[25.0, 0.0, -18.0], entity_ids=[1021, 1022, 1023, 1024]),
+                dict(id=105, position=[18.0, 0.0, -15.0], entity_ids=[1031, 1032]),
+                dict(id=106, position=[35.0, 0.0, -25.0], entity_ids=[1041, 1042, 1043, 1044]),
+                dict(id=107, position=[45.0, 0.0, -30.0], entity_ids=[1051, 1052, 1053, 1054]),
+                dict(id=108, position=[30.0, 0.0, -22.0], entity_ids=[1061, 1062]),  # wounded ZiS-3: MUST NEVER get opcode=54!
+            ],
+            visible_squads=[
+                dict(id=301, visible_entity_ids=[201]),
+                dict(id=302, visible_entity_ids=[202]),
+            ],
+            player_information=dict(domains=dict(
+                public_vp=dict(own_team_id=0, teams=[
+                    dict(team_id=0, available=True, tickets=420),
+                    dict(team_id=1, available=True, tickets=410),
+                ]),
+                player_view_v23=dict(
+                    own_buildings=[
+                        dict(actor_id=10, blueprint="ebps/races/soviet/buildings/base_building/hq_mp.rgd"),
+                        dict(actor_id=11, blueprint="ebps/races/soviet/buildings/base_building/weapon_support_center_mp.rgd"),
+                    ],
+                    own_squads=[
+                        dict(id=101, blueprint="sbps/races/soviet/soldiers/engineer_squad/combat_engineer_squad_mp.rgd", ui_health_fraction=1.0, veterancy_rank=0, cover_level=0, in_building=False, pinned=False, suppressed=False, retreating=False, under_attack=False),
+                        dict(id=102, blueprint="sbps/races/soviet/soldiers/engineer_squad/combat_engineer_squad_mp.rgd", ui_health_fraction=1.0, veterancy_rank=0, cover_level=0, in_building=False, pinned=False, suppressed=False, retreating=False, under_attack=False),
+                        dict(id=103, blueprint="sbps/races/soviet/soldiers/conscript_squad/conscript_squad_mp.rgd", ui_health_fraction=1.0, veterancy_rank=0, cover_level=0, in_building=False, pinned=False, suppressed=False, retreating=False, under_attack=True),
+                        dict(id=104, blueprint="sbps/races/soviet/soldiers/conscript_squad/conscript_squad_mp.rgd", ui_health_fraction=0.65, veterancy_rank=0, cover_level=0, in_building=False, pinned=False, suppressed=False, retreating=False, under_attack=True),
+                        dict(id=105, blueprint="sbps/races/soviet/soldiers/conscript_squad/conscript_squad_mp.rgd", ui_health_fraction=0.25, veterancy_rank=0, cover_level=0, in_building=False, pinned=False, suppressed=True, retreating=False, under_attack=True),
+                        dict(id=106, blueprint="sbps/races/soviet/weapons/m1910_maxim_heavy_machine_gun_squad/m1910_maxim_heavy_machine_gun_squad_mp.rgd", ui_health_fraction=1.0, veterancy_rank=0, cover_level=0, in_building=False, pinned=False, suppressed=False, retreating=False, under_attack=False),
+                        dict(id=107, blueprint="sbps/races/soviet/weapons/m1942_zis-3_76mm_at_gun_squad/m1942_zis-3_76mm_at_gun_squad_mp.rgd", ui_health_fraction=1.0, veterancy_rank=0, cover_level=0, in_building=False, pinned=False, suppressed=False, retreating=False, under_attack=False),
+                        dict(id=108, blueprint="sbps/races/soviet/weapons/m1942_zis-3_76mm_at_gun_squad/m1942_zis-3_76mm_at_gun_squad_mp.rgd", ui_health_fraction=0.25, veterancy_rank=0, cover_level=0, in_building=False, pinned=False, suppressed=False, retreating=False, under_attack=True),
+                    ],
+                    visible_foreign_squads=[
+                        dict(id=301, blueprint="sbps/races/german/soldiers/grenadier_squad/grenadier_squad_mp.rgd", ui_health_fraction=1.0),
+                        dict(id=302, blueprint="sbps/races/german/vehicles/scoutcar_sdkfz222_mp.rgd", ui_health_fraction=1.0),
+                    ],
+                    public_points=[dict(key="vp_0", runtime_entity_id=500, kind="victory", position=[0.0, 0.0],
+                                        current_ownership_available=True, current_ownership_scope="player",
+                                        current_player_owner_available=True, current_owner_id=1001)],
+                ),
+                own_production=dict(available=True, queues=[], candidates=[]),
+                own_technology=dict(
+                    available=True, busy_actor_ids=[],
+                    buildings=[
+                        dict(id=10, blueprint="hq_mp", progress=1.0, position=[150.0, -100.0]),
+                        dict(id=11, blueprint="weapon_support_center_mp", progress=1.0, position=[140.0, -95.0]),
+                    ],
+                    proposals=[dict(actor_id=101, blueprint="motorpool_mp", position=[135.0, -90.0], direction=0, legal=True)],
+                ),
+            )),
+        ),
+    )
+    frame = observer_row_to_fast_frame(row, roles)
+    m = Coh2LiveLnnMoe(ckpt)
+    ad = LivePlayerViewAdapter(m)
+    ad.available_symbols = {"ebps:1618", "ebps:1620", "ebps:1622", "sbps:104", "sbps:108", "sbps:112", "sbps:116", "sbps:176"}
+    cmds_all: list[dict] = []
+    # Run 3 ticks so per-tick micro cap (3 orders/tick) covers all 7 squads
+    for step in range(3):
+        frame["completed_tick"] = 3600 + step * 16
+        cmds_all.extend(ad.decide(frame, observer_row=row, model_player_id=1000))
+    m.close()
+
+    assert any(c["opcode"] == 79 and c.get("argument_symbol") == "ebps:1618" for c in cmds_all), (
+        f"T3 motorpool_mp construct (opcode=79, ebps:1618) was NOT emitted: {cmds_all}"
+    )
+    retreats = {c["actor_id"] for c in cmds_all if c["opcode"] == 54}
+    assert 103 not in retreats, f"Full-HP 6/6 Conscript phantom-retreated under fire! retreats={retreats}"
+    assert 104 not in retreats, f"Healthy 4/6 Conscript phantom-retreated under fire! retreats={retreats}"
+    assert 105 in retreats, f"Near-wipe 2/6 Conscript failed to retreat! retreats={retreats}"
+    assert 108 not in retreats, f"ZiS-3 AT gun received illegal opcode=54 retreat! retreats={retreats}"
+    assert any(c["actor_id"] == 108 and c["opcode"] == 38 for c in cmds_all), (
+        f"Wounded ZiS-3 AT gun did not pull back via opcode=38: {[c for c in cmds_all if c['actor_id'] == 108]}"
+    )
+    print("[PASS] Live-bridge T3 motorpool_mp, AT-gun no-T-retreat & anti-phantom-retreat regression verified")
+
+
 if __name__ == "__main__":
     test_maps()
     test_unit_table()
     test_commander_opcode86()
     test_fast_direct_frame_and_fow()
     test_dll_and_checkpoints()
+    test_t3_construction_and_no_phantom_retreat()
     print("[ALL TESTS PASSED]")

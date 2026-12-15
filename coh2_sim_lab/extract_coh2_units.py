@@ -60,27 +60,27 @@ SOVIET_UNITS = [
 OSTHEER_UNITS = [
     ("GER_PIO",    "sbps/races/german/soldiers/pioneer_squad/pioneer_squad_mp.rgd",                              0, 0, 1, 0, 0, "", 0, 0),
     ("GER_GREN",   "sbps/races/german/soldiers/grenadier_squad/grenadier_squad_mp.rgd",                          1, 1, 2, 0, 0, "", 0, 0),
-    ("GER_MG42",   "sbps/races/german/soldiers/mg42_heavy_machine_gun_squad/mg42_heavy_machine_gun_squad_mp.rgd",1, 2, 0, 0, 0, "", 0, 0),
+    ("GER_MG42",   "sbps/races/german/soldiers/mg42_heavy_machine_gun_squad/mg42_heavy_machine_gun_squad_mp.rgd",0, 2, 0, 0, 0, "", 0, 0),
     ("GER_MORTAR", "sbps/races/german/soldiers/mortar_team/mortar_team_81mm_mp.rgd",                             1, 3, 4, 0, 0, "", 0, 0),
     ("GER_SNIPER", "sbps/races/german/soldiers/sniper_squad/sniper_squad_mp.rgd",                                1, 1, 0, 0, 0, "", 0, 0),
-    ("GER_PGREN",  "sbps/races/german/soldiers/panzer_grenadier_squad/panzer_grenadier_squad_mp.rgd",            2, 1, 3, 0, 0, "", 0, 0),
+    ("GER_PGREN",  "sbps/races/german/soldiers/panzer_grenadier_squad/panzer_grenadier_squad_mp.rgd",            0, 1, 3, 0, 0, "", 0, 0),
     ("GER_PAK40",  "sbps/races/german/vehicles/at_gun_squad/pak40_75mm_at_gun_squad_mp.rgd",                     2, 4, 0, 0, 0, "", 0, 0),
     ("GER_222",    "sbps/races/german/vehicles/scout_car_sdkfz222/scoutcar_sdkfz222_mp.rgd",                     2, 5, 0, 0, 0, "", 0, 0),
     ("GER_STUG",   "sbps/races/german/vehicles/stug_iii_squad/stug_iii_squad_mp.rgd",                            3, 7, 0, 0, 0, "", 0, 0),
     ("GER_P4",     "sbps/races/german/vehicles/panzer_iv_squad/panzer_iv_squad_mp.rgd",                          3, 6, 0, 0, 0, "", 0, 0),
     ("GER_OSTW",   "sbps/races/german/vehicles/ostwind_squad/ostwind_squad_mp.rgd",                              3, 5, 0, 0, 0, "", 0, 0),
-    ("GER_PANTH",  "sbps/races/german/vehicles/panther_squad/panther_squad_mp.rgd",                              4, 8, 4, 0, 0, "", 0, 0),
+    ("GER_PANTH",  "sbps/races/german/vehicles/panther_squad/panther_squad_mp.rgd",                              4, 8, 0, 0, 0, "", 0, 0),
     # Doctrinal Commander Units (Spearhead / Mechanized — exact units seen from real Hard/Expert Ostheer AI!)
     ("GER_STORM",  "sbps/races/german/soldiers/stormtrooper_squad/stormtrooper_squad_mp.rgd",                    0, 1, 3, 2, 1, "abilities:1798", 340, 0),
     ("GER_CMDP4",  "sbps/races/german/vehicles/panzer_iv_squad/panzer_iv_command_squad_mp.rgd",                  0, 6, 0, 6, 1, "",               380, 120),
     ("GER_TIGER",  "sbps/races/german/vehicles/tiger_squad/tiger_squad_mp.rgd",                                  0, 8, 0, 11, 1, "",              640, 230),
 ]
 
-# Ostheer Battle Phase upgrade costs (real CoH2: Phase 1/2/3 at HQ unlock T2/T3/T4)
+# Ostheer Battle Phase upgrade costs (exact blueprints.jsonl paths: Phase 2=100/40, Phase 3=200/105, Phase 4=100/35)
 OSTHEER_PHASE_UPGRADES = [
-    "upgrade/german/phase_2_mp.rgd",
-    "upgrade/german/phase_3_mp.rgd",
-    "upgrade/german/phase_4_mp.rgd",
+    "upgrade/german/research/battle_phase_2_mp.rgd",
+    "upgrade/german/research/battle_phase_3_mp.rgd",
+    "upgrade/german/research/battle_phase_4_mp.rgd",
 ]
 
 
@@ -368,9 +368,8 @@ def main() -> None:
         if name == "SOV_GUARDS":
             wstats["pen_near"] = max(wstats["pen_near"], 55.0)
             wstats["pen_far"] = max(wstats["pen_far"], 40.0)
-        # Authentic CoH2 HM-120 Heavy Mortar: massive 120mm HE blast & 95m range
+        # Authentic CoH2 HM-120 Heavy Mortar: real MP RGD hm_38_120mm_mortar_mp.rgd (dmg=80.0, range=95-100m, aoe_rad=4.0-4.5m)
         if name == "SOV_HM120":
-            wstats["dmg"] = max(wstats["dmg"], 120.0)
             wstats["range_max"] = max(wstats["range_max"], 95.0)
             wstats["aoe_rad"] = max(wstats["aoe_rad"], 4.0)
 
@@ -388,9 +387,17 @@ def main() -> None:
         if total_mp < 100.0:
             total_mp = 240.0
 
+        req_tier = req_bldg
+        # Authentic blueprint requirement: Ostheer Panzergrenadiers spawn from HQ (req_bldg=0) once Battle Phase 2 is unlocked!
+        reqs = sr.get("squad_requirement_ext", {}).get("requirement_table", {})
+        if isinstance(reqs, dict):
+            for rv in reqs.values():
+                if isinstance(rv, dict) and "battle_phase_2_mp" in str(rv.get("upgrade_name", "")).lower():
+                    req_tier = max(req_tier, 2)
+
         return dict(
             name=name, sbps=sbps_path, symbol=by_path_symbol.get(sbps_path, ""),
-            callin_symbol=callin_symbol, req_bldg=req_bldg, role=role, abil=abil,
+            callin_symbol=callin_symbol, req_bldg=req_bldg, req_tier=req_tier, role=role, abil=abil,
             req_cp=req_cp, is_callin=is_callin,
             mp=round(total_mp, 1), fuel=round(total_fuel, 1), muni=round(total_muni, 1),
             pop=round(total_pop, 1), build_sec=round(build_sec, 1),
@@ -477,22 +484,29 @@ def main() -> None:
 
     sov_bldgs = [extract_building(*b) for b in SOVIET_BUILDINGS]
     ger_bldgs = [extract_building(*b) for b in OSTHEER_BUILDINGS]
-    # Add Ostheer Battle Phase tech cost onto T2/T3/T4 effective tech cost (real CoH2: Phase1=40F/100MP, Phase2=90F/200MP, Phase3=115F/240MP)
-    phase_costs = [(100.0, 40.0), (200.0, 90.0), (240.0, 115.0)]
-    for i, up_bp in enumerate(OSTHEER_PHASE_UPGRADES):
-        if up_bp in by_bp:
-            tc = by_bp[up_bp].get("upgrade_bag", {}).get("time_cost", {})
-            c = tc.get("cost", {})
-            pm = _f(c, "manpower", default=phase_costs[i][0])
-            pf = _f(c, "fuel", default=phase_costs[i][1])
-            if pm > 0 or pf > 0:
-                phase_costs[i] = (pm, pf)
-    for i, (pm, pf) in enumerate(phase_costs):
+    # Add authentic Ostheer Battle Phase tech costs directly from blueprints.jsonl (fail loudly if missing!)
+    phase_costs = []
+    for up_bp in OSTHEER_PHASE_UPGRADES:
+        if up_bp not in by_bp:
+            raise KeyError(f"Missing Ostheer Battle Phase blueprint: {up_bp}")
+        tc = by_bp[up_bp].get("upgrade_bag", {}).get("time_cost", {})
+        c = tc.get("cost", {})
+        pm = _f(c, "manpower", default=0.0)
+        pf = _f(c, "fuel", default=0.0)
+        ps = _f(tc, "time_seconds", default=0.0)
+        if pm <= 0.0 and pf <= 0.0:
+            raise ValueError(f"Invalid zero cost for Battle Phase blueprint: {up_bp}")
+        if ps <= 0.0:
+            raise ValueError(f"Invalid zero research time for Battle Phase blueprint: {up_bp}")
+        phase_costs.append((pm, pf, ps))
+    for i, (pm, pf, ps) in enumerate(phase_costs):
         ger_bldgs[i + 2]["phase_mp"] = pm
         ger_bldgs[i + 2]["phase_fuel"] = pf
+        ger_bldgs[i + 2]["phase_sec"] = ps
     for b in sov_bldgs + ger_bldgs:
         b.setdefault("phase_mp", 0.0)
         b.setdefault("phase_fuel", 0.0)
+        b.setdefault("phase_sec", 0.0)
 
     sov_units = [extract_unit(*u) for u in SOVIET_UNITS]
     ger_units = [extract_unit(*u) for u in OSTHEER_UNITS]
@@ -529,12 +543,12 @@ def main() -> None:
         "typedef struct {",
         "  const char *name;",
         "  int tier;",
-        "  float mp, fuel, phase_mp, phase_fuel, build_sec, hp;",
+        "  float mp, fuel, phase_mp, phase_fuel, phase_sec, build_sec, hp;",
         "} Coh2BldgSpec;",
         "",
         "typedef struct {",
         "  const char *name;",
-        "  int req_bldg, role, abil, req_cp, is_callin;",
+        "  int req_bldg, req_tier, role, abil, req_cp, is_callin;",
         "  float mp, fuel, muni, pop, build_sec;",
         "  int n_models, is_vehicle, is_team_weapon, weapons_firing;",
         "  float hp_model, armor_front, armor_rear, target_size;",
@@ -560,7 +574,7 @@ def main() -> None:
         for b in bldgs:
             h_lines.append(
                 f'    {{"{b["name"]}", {b["tier"]}, {b["mp"]:.1f}f, {b["fuel"]:.1f}f, '
-                f'{b["phase_mp"]:.1f}f, {b["phase_fuel"]:.1f}f, {b["build_sec"]:.1f}f, {b["hp"]:.1f}f}},'
+                f'{b["phase_mp"]:.1f}f, {b["phase_fuel"]:.1f}f, {b["phase_sec"]:.1f}f, {b["build_sec"]:.1f}f, {b["hp"]:.1f}f}},'
             )
         h_lines.append("  },")
     h_lines.append("};")
@@ -570,7 +584,7 @@ def main() -> None:
         h_lines.append(f"  /* {fac_name} */ {{")
         for u in units:
             h_lines.append(
-                f'    {{"{u["name"]}", {u["req_bldg"]}, {u["role"]}, {u["abil"]}, {u["req_cp"]}, {u["is_callin"]}, '
+                f'    {{"{u["name"]}", {u["req_bldg"]}, {u["req_tier"]}, {u["role"]}, {u["abil"]}, {u["req_cp"]}, {u["is_callin"]}, '
                 f'{u["mp"]:.1f}f, {u["fuel"]:.1f}f, {u["muni"]:.1f}f, {u["pop"]:.1f}f, {u["build_sec"]:.1f}f, '
                 f'{u["n_models"]}, {u["is_vehicle"]}, {u["is_team_weapon"]}, {u["weapons_firing"]}, '
                 f'{u["hp_model"]:.1f}f, {u["armor_front"]:.1f}f, {u["armor_rear"]:.1f}f, {u["target_size"]:.2f}f, '
