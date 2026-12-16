@@ -1,0 +1,310 @@
+type,name,race,kind,role,veh,armor,loadout,line
+SBP,assault_engineer_squad_5_man_mp,aef,engineer,0,0,?,assault_engineer_mp,7999
+SBP,assault_engineer_squad_mp,aef,engineer,0,0,?,assault_engineer_mp,8000
+SBP,captain_squad_mp,aef,infantry,1,0,?,rifleman_soldier_captain_mp rear_echelon_troop_capt_mp captain_mp,8001
+SBP,lieutenant_squad_mp,aef,infantry,1,0,?,rifleman_soldier_lieutenant_mp lieutenant_mp,8002
+SBP,major_squad_mp,aef,infantry,1,0,?,major_mp rear_echelon_radioman_mp,8003
+SBP,paratrooper_combat_group_squad_mp,aef,infantry,1,0,?,paratrooper_mp,8004
+SBP,paratrooper_squad_mp,aef,infantry,1,0,?,paratrooper_mp,8005
+SBP,paratrooper_squad_support_mp,aef,infantry,1,0,?,paratrooper_mp,8006
+SBP,pathfinder_squad_mp,aef,infantry,1,0,?,pathfinder_recon_mp,8007
+SBP,pathfinder_squad_recon_mp,aef,infantry,1,0,?,pathfinder_ir_mp,8008
+SBP,ranger_squad_commander_mp,aef,infantry,1,0,?,ranger_commander_mp,8009
+SBP,ranger_squad_mp,aef,infantry,1,0,?,ranger_mp,8010
+SBP,rear_echelon_squad_mp,aef,engineer,0,0,?,rear_echelon_troop_mp,8011
+SBP,riflemen_cavalry_squad_mp,aef,infantry,1,0,?,rifleman_cavalry_soldier_mp,8012
+SBP,riflemen_squad_mp,aef,infantry,1,0,?,rifleman_soldier_mp,8013
+SBP,riflemen_squad_veteran_mp,aef,infantry,1,0,?,rifleman_soldier_mp,8014
+SBP,usf_medic_squad_mp,aef,support,-1,0,?,usf_medic_mp,8015
+SBP,m20_assault_engy_antitank_squad_mp,aef,engineer,0,0,?,vehicle_crew_bazooka_mp,8016
+SBP,vehicle_crew_bazooka_squad_mp,aef,infantry,1,0,?,vehicle_crew_bazooka_mp,8017
+SBP,vehicle_crew_squad_mp,aef,infantry,1,0,?,vehicle_crew_troop_mp,8018
+SBP,m1919a4_hmg_squad_mp,aef,hmg,2,0,?,m1919a4_30cal_machine_gun_mp m1919a4_team_weapon_crew_mp,8019
+SBP,m1_57mm_at_gun_squad_mp,aef,at,4,0,?,m1_57mm_antitank_gun_mp at_team_weapon_crew_mp,8021
+SBP,m1_75mm_pack_howitzer_squad_mp,aef,indirect,3,0,?,m1_75mm_pack_howitzer_mp howitzer_team_weapon_crew_mp,8022
+SBP,m1_81mm_mortar_squad_mp,aef,indirect,3,0,?,m1_81mm_mortar_mp mortar_team_weapon_crew_mp,8023
+SBP,m2_60mm_mortar_core_squad_mp,aef,indirect,3,0,?,m2_60mm_mortar_mp mortar_team_weapon_crew_mp,8024
+SBP,m2_60mm_mortar_squad_mp,aef,indirect,3,0,?,m2_60mm_mortar_mp mortar_team_weapon_crew_mp,8025
+SBP,m2hb_50cal_hmg_squad_mp,aef,hmg,2,0,?,m2hb_50cal_machine_gun_mp hmg_team_weapon_crew_mp,8027
+SBP,dodge_wc51_50cal_squad_mp,aef,light,5,1,3.9000000953674316,dodge_wc51_50cal_mp,8028
+SBP,dodge_wc51_ambulance_squad_mp,aef,support,-1,1,4.0,dodge_wc51_ambulance_mp,8029
+SBP,dodge_wc51_pathfinder_squad_mp,aef,light,5,1,8.399999618530273,dodge_wc51_mp_pathfinders,8030
+SBP,dodge_wc51_squad_mp,aef,light,5,1,8.399999618530273,dodge_wc51_mp,8031
+SBP,m10_tank_destroyer_squad_mp,aef,td,7,1,120.0,m10_tank_destroyer_mp,8032
+SBP,m20_utility_car_squad_mp,aef,light,5,1,11.0,m20_utility_car_mp,8033
+SBP,m26_pershing_mp,aef,heavy,8,1,290.0,m26_pershing_mp,8034
+SBP,m36_tank_destroyer_squad_mp,aef,td,7,1,110.0,m36_tank_destroyer_mp,8035
+SBP,m15a1_aa_halftrack_squad_mp,aef,light,5,1,15.0,m15a1_aa_halftrack_mp,8036
+SBP,m21_mortar_halftrack_squad_mp,aef,indirect,3,1,8.399999618530273,m21_mortar_halftrack_mp,8037
+SBP,m3_halftrack_assault_mp,aef,light,5,1,11.0,m3_halftrack_mechanized_assault_mp,8038
+SBP,m3_halftrack_squad_assault_mp,aef,light,5,1,11.0,m3_halftrack_assault_mp,8039
+SBP,m3_halftrack_squad_mp,aef,light,5,1,8.399999618530273,m3_halftrack_mp,8040
+SBP,m4a3_76mm_sherman_bulldozer_squad_mp,aef,medium,6,1,215.0,m4a3_sherman_bulldozer_mp,8041
+SBP,m4a3_76mm_sherman_squad_commander_mp,aef,medium,6,1,160.0,m4a3_76mm_commander_mp,8042
+SBP,m4a3_76mm_sherman_squad_mp,aef,medium,6,1,160.0,m4a3_76mm_sherman_mp,8043
+SBP,m4a3_sherman_squad_mp,aef,medium,6,1,160.0,m4a3_sherman_mp,8044
+SBP,m4a3e8_sherman_easy_8_squad_mp,aef,medium,6,1,215.0,m4a3e8_sherman_easy_8_mp,8045
+SBP,aef_halftrack_squad_mp,aef,light,5,1,28.5,m5_halftrack_usf_mp,8046
+SBP,m5a1_stuart_squad_mp,aef,light,5,1,80.0,m5a1_stuart_mp,8047
+SBP,m7b1_priest_squad_mp,aef,indirect,3,1,60.0,m7b1_priest_mp,8048
+SBP,m8_greyhound_squad_mp,aef,light,5,1,43.0,m8_greyhound_mp,8049
+SBP,m8a1_hmc_squad_mp,aef,indirect,3,1,70.0,m8a1_hmc_mp,8050
+SBP,paratroopers_plane_mines_matt_test_mp,aef,air,-1,0,?,paratroopers_plane_mines_matt_test_mp,8056
+SBP,paratroopers_plane_paras,aef,air,-1,0,?,pm_aef_airborne_paratroopers_plane_paras,8057
+SBP,p_47_mark_mp,aef,air,-1,0,?,p47_mark_vehicle_mp,8063
+SBP,t34_calliope_squad_mp,aef,rocket,9,1,110.0,t34_calliope_mp,8064
+SBP,brit_forward_hq_mp,british,support,-1,0,?,brit_forward_hq_mp,8065
+SBP,brit_forward_hq_commander_mp,british,support,-1,0,?,brit_forward_hq_commander_mp,8066
+SBP,brit_medic_squad_mp,british,support,-1,0,?,brit_medic_with_pistol_mp,8067
+SBP,air_support_officer_squad_mp,british,infantry,1,0,?,air_support_officer_mp tommy_officer_guard_mp,8068
+SBP,forward_observation_squad_mp,british,support,-1,0,?,tommy_mp forward_observation_officer_mp,8069
+SBP,commando_squad_mp,british,infantry,1,0,?,commando_mp,8070
+SBP,commando_squad_piat_mp,british,infantry,1,0,?,commando_piat_mp,8071
+SBP,infiltration_commando_squad_mp,british,infantry,1,0,?,commando_mp,8072
+SBP,sapper_squad_demolition_mp,british,engineer,0,0,?,sapper_mp,8073
+SBP,sapper_squad_mp,british,engineer,0,0,?,sapper_mp,8074
+SBP,sapper_squad_recovery_mp,british,engineer,0,0,?,sapper_recovery_mp,8075
+SBP,sniper_british_squad_mp,british,infantry,1,0,?,sniper_british_mp,8076
+SBP,tommy_squad_assault_mp,british,infantry,1,0,?,tommy_assault_mp,8077
+SBP,tommy_squad_flame_mp,british,infantry,1,0,?,tommy_mp,8078
+SBP,tommy_squad_mp,british,infantry,1,0,?,tommy_mp,8079
+SBP,tommy_squad_raid_mp,british,infantry,1,0,?,tommy_raid_mp,8080
+SBP,tommy_squad_recon_mp,british,infantry,1,0,?,tommy_recon_mp,8081
+SBP,tommy_squad_tank_hunter_mp,british,infantry,1,0,?,tommy_mp,8082
+SBP,avre_vehicle_crew_squad_mp,british,infantry,1,0,?,avre_vehicle_crew_mp,8083
+SBP,vehicle_crew_standard_squad_mp,british,infantry,1,0,?,vehicle_crew_mp,8084
+SBP,brit_17_pounder_at_gun_squad_commander_mp,british,fixed_at,4,0,?,brit_17_pounder_pit_commander_mp brit_17_pounder_gun_mp,8085
+SBP,brit_17_pounder_at_gun_squad_mp,british,fixed_at,4,0,?,brit_17_pounder_pit_mp brit_17_pounder_gun_mp,8086
+SBP,brit_6_pounder_at_gun_squad_commando_mp,british,at,4,0,?,british_6lb_at_gun_crew_commando_mp brit_6_pounder_at_gun_mp,8087
+SBP,brit_6_pounder_at_gun_squad_mp,british,at,4,0,?,british_6lb_at_gun_crew_mp brit_6_pounder_at_gun_mp,8088
+SBP,brit_bofors_40mm_autocannon_squad_commander_mp,british,fixed_aa,2,0,?,brit_bofors_40mm_autocannon_commander_mp,8089
+SBP,brit_bofors_40mm_autocannon_squad_mp,british,fixed_aa,2,0,?,brit_bofors_40mm_autocannon_mp,8090
+SBP,british_machine_gun_squad_commando_mp,british,hmg,2,0,?,british_machine_gun_mp british_hmg_team_crew_commando_mp,8091
+SBP,british_machine_gun_squad_mp,british,hmg,2,0,?,british_machine_gun_mp british_hmg_team_crew_mp,8092
+SBP,forward_hq_mp,british,fixed_indirect,3,0,?,brit_3_inch_mortar_emplacement,8093
+SBP,brit_25_pounder_howitzer_squad_mp,british,fixed_indirect,3,0,?,brit_25_pounder_howitzer_mp,8094
+SBP,brit_25_pounder_howitzer_squad_temp_mp,british,fixed_indirect,3,0,?,brit_25_pounder_howitzer_temp_mp british_25lb_howitzer_gun_crew_mp,8095
+SBP,brit_land_mattress_launcher_squad_mp,british,rocket,9,0,?,brit_land_mattress_launcher_mp british_land_mattress_team_crew_mp,8096
+SBP,m1_81mm_mortar_british_squad_commando_mp,british,indirect,3,0,?,m1_81mm_mortar_mp british_mortar_team_crew_commando_mp,8097
+SBP,m1_81mm_mortar_british_squad_mp,british,indirect,3,0,?,m1_81mm_mortar_mp british_hmg_team_crew_mp,8098
+SBP,brit_3_inch_mortar_team_commander_mp,british,fixed_indirect,3,0,?,brit_3_inch_mortar_emplacement_commander_mp,8099
+SBP,brit_3_inch_mortar_team_mp,british,fixed_indirect,3,0,?,brit_3_inch_mortar_emplacement,8100
+SBP,aec_armoured_car_squad_mp,british,light,5,1,55.0,aec_armoured_car_mp,8101
+SBP,centaur_aa_mk2_squad_mp,british,medium,6,1,160.0,centaur_aa_mk2_mp,8102
+SBP,churchill_avre_squad_mp,british,heavy,8,1,270.0,churchill_avre_mp,8103
+SBP,churchill_crocodile_mp,british,heavy,8,1,290.0,churchill_crocodile_mp,8104
+SBP,churchill_default_squad_mp,british,heavy,8,1,240.0,churchill_default_mp,8105
+SBP,comet_tank_squad_mp,british,heavy,8,1,290.0,comet_mp,8106
+SBP,cromwell_mk4_75mm_squad_mp,british,medium,6,1,160.0,cromwell_mk4_75mm_mp,8107
+SBP,glider_commandos_only_mp,british,support,-1,0,?,glider_commandos_only,8108
+SBP,glider_headquarters_mp,british,support,-1,0,?,glider_headquarters,8109
+SBP,hawker_typhoon_air_superiority_mp,british,air,-1,0,?,strafe_hawker_typhoon_air_superiority_mp,8110
+SBP,recon_hawker_typhoon_assault_mp,british,air,-1,0,?,recon_hawker_typhoon_assault_mp,8111
+SBP,recon_hawker_typhoon_mp,british,air,-1,0,?,recon_hawker_typhoon_mp,8112
+SBP,rocket_hawker_typhoon_mp,british,air,-1,0,?,rocket_hawker_typhoon_mp,8113
+SBP,strafe_hawker_typhoon_command_hq_mp,british,air,-1,0,?,strafe_hawker_typhoon_command_hq_mp,8114
+SBP,strafe_hawker_typhoon_mp,british,air,-1,0,?,strafe_hawker_typhoon_mp,8115
+SBP,m10_tank_destroyer_squad_british_mp,british,td,7,1,120.0,m10_tank_destroyer_british_mp,8116
+SBP,m3_halftrack_squad__resupply_mp,british,light,5,1,11.0,m3_halftrack_resupply_mp,8117
+SBP,m5_halftrack_squad_brits_mp,british,light,5,1,28.5,m5_halftrack_british_mp,8118
+SBP,paratroopers_plane_atgun_british_matt_test_mp,british,air,-1,0,?,paratroopers_plane_atgun_matt_test_mp,8119
+SBP,paratroopers_plane_vickers_british_matt_test_mp,british,air,-1,0,?,paratroopers_plane_vickers_matt_test_mp,8120
+SBP,sexton_spg_squad_mp,british,indirect,3,1,60.0,sexton_spg_mp,8127
+SBP,sherman_firefly_squad_mp,british,td,7,1,160.0,sherman_firefly_m4a2_mp,8128
+SBP,universal_carrier_squad_mp,british,light,5,1,5.800000190734863,universal_carrier_mp,8130
+SBP,valentine_observation_mp,british,light,5,1,120.0,valentine_observation_mp,8132
+SBP,brit_bren_lmg_weapon_rack_ui_fake_mp,british,support,-1,0,?,brit_weapon_rack_bren_lmg_mp,8133
+SBP,brit_piat_launcher_weapon_rack_ui_fake_mp,british,support,-1,0,?,brit_weapon_rack_piat_launcher_mp,8134
+SBP,assault_grenadier_squad_mp,german,infantry,1,0,?,assault_grenadiers_mp,8146
+SBP,grenadier_squad_mg42lmg_mp,german,infantry,1,0,?,grenadiers_mp,8148
+SBP,grenadier_squad_mp,german,infantry,1,0,?,grenadiers_mp,8149
+SBP,mg42_heavy_machine_gun_squad_mp,german,hmg,2,0,?,mg42_hmg_mp mg42_crew_mp,8152
+SBP,mortar_team_81mm_mp,german,indirect,3,0,?,granatewerfer_34_81mm_mortar_mp mortar_crew_mp,8154
+SBP,assault_officer_squad_luftwaffe_variant_mp,german,infantry,1,0,?,assault_officer_luftwaffe_mp fallschirmjager_bodyguard_mp,8156
+SBP,assault_officer_squad_mp,german,infantry,1,0,?,assault_officer_mp assault_officer_grenadiers_bodyguard_mp,8157
+SBP,jaeger_officer_squad_mp,german,infantry,1,0,?,jaeger_officer_mp,8159
+SBP,officer_squad_mp,german,infantry,1,0,?,officer_mp,8162
+SBP,ostruppen_squad_mp,german,infantry,1,0,?,ostruppen_soldier_mp,8164
+SBP,ostruppen_squad_reserves_mp,german,infantry,1,0,?,ostruppen_soldier_mp,8165
+SBP,panzer_grenadier_squad_mp,german,infantry,1,0,?,panzer_grenadiers_mp,8167
+SBP,urban_assault_panzer_grenadier_squad_mp,german,infantry,1,0,?,urban_assault_panzer_grenadiers_mp,8168
+SBP,hack_invisi_pioneer_squad_mp,german,support,-1,0,?,hack_invisi_pioneer_mp,8170
+SBP,pioneer_squad_mp,german,engineer,0,0,?,pioneer_mp,8172
+SBP,sniper_squad_mp,german,infantry,1,0,?,sniper_soldier_mp,8175
+SBP,stormtrooper_squad_mp,german,infantry,1,0,?,stormtroopers_mp,8176
+SBP,pak40_75mm_at_gun_squad_mp,german,at,4,0,?,pak40_75mm_at_gun_mp atgun_crew_mp,8178
+SBP,pak43_88mm_at_gun_squad_mp,german,fixed_at,4,0,?,pak43_88mm_at_gun_mp atgun88_crew_mp,8180
+SBP,brummbar_squad_mp,german,medium,6,1,260.0,brummbar_sturmpanzer_iv_sdkfz_166_mp,8182
+SBP,elefant_tank_destroyer_squad_mp,german,td,7,1,400.0,elefant_sdkfz_184_mp,8184
+SBP,infantry_250_halftrack_mp,german,light,5,1,11.0,infantry_250_halftrack_mp,8185
+SBP,mechanized_250_halftrack_grenadiers_mp,german,light,5,1,11.0,mechanized_250_halftrack_grenadier_mp,8186
+SBP,mechanized_250_halftrack_mp,german,light,5,1,11.0,mechanized_250_halftrack_mp,8187
+SBP,mortar_250_halftrack_squad_mp,german,indirect,3,1,11.0,mortar_light_halftrack_250_7_mp,8190
+SBP,sdkfz_251_halftrack_squad_mp,german,light,5,1,9.0,halftrack_sdkfz_251_mp,8193
+SBP,howitzer_105mm_le_fh18_artillery_mp,german,fixed_indirect,3,0,?,howitzer_crew_mp howitzer_105mm_le_fh18_mp,8195
+SBP,ostwind_squad_mp,german,medium,6,1,110.0,ostwind_flak_panzer_mp,8198
+SBP,panther_squad_mp,german,medium,6,1,260.0,panther_sdkfz_171_mp,8200
+SBP,panzer_iv_ausf_j_ostheer_mp,german,medium,6,1,234.0,panzer_iv_sdkfz_ausf_j_ostheer_mp,8201
+SBP,panzer_iv_command_squad_mp,german,medium,6,1,180.0,panzer_iv_commander_sdkfz_161_mp,8203
+SBP,panzer_iv_squad_mp,german,medium,6,1,180.0,panzer_iv_sdkfz_161_mp,8205
+SBP,panzer_iv_stubby_squad_mp,german,medium,6,1,180.0,panzer_iv_sdkfz_ausf1_mp,8207
+SBP,panzerwerfer_squad_mp,german,rocket,9,1,20.0,panzerwerfer_sdkfz_4_1_mp,8210
+SBP,puma_east_german_mp,german,light,5,1,25.0,puma_east_german,8211
+SBP,scoutcar_sdkfz222_mp,german,light,5,1,9.0,armored_car_sdkfz_222_mp,8213
+SBP,stug_iii_e_commander_squad_mp,german,td,7,1,140.0,stug_iii_e_sdkfz_141_1_commander_mp,8214
+SBP,stug_iii_e_squad_mp,german,td,7,1,140.0,stug_iii_e_sdkfz_141_1_mp,8216
+SBP,stug_iii_squad_mp,german,td,7,1,140.0,stug_iii_g_sdkfz_141_1_mp,8218
+SBP,cargo_plane,german,air,-1,0,?,cargo_plane,8219
+SBP,cargo_plane_supply_drop,german,air,-1,0,?,cargo_plane_supply_drop,8222
+SBP,stuka_air_cap_squad_mp,german,air,-1,0,?,stuka_air_recon_mp,8224
+SBP,stuka_ground_anti_tank_squad_mp,german,air,-1,0,?,stuka_ju87_anti_tank_mp,8228
+SBP,stuka_ground_attack_squad_mp,german,air,-1,0,?,stuka_ground_attack_mp,8232
+SBP,stuka_ground_attack_squad_officer_mp,german,air,-1,0,?,stuka_ground_attack_officer_mp,8233
+SBP,stuka_ground_attack_squad_sector_assault_mp,german,air,-1,0,?,stuka_ground_attack_sector_assault_mp,8234
+SBP,stuka_ground_fragmentation_squad_mp,german,air,-1,0,?,stuka_fragementation_bomb_mp,8237
+SBP,stuka_incendiary_bomb_squad,german,air,-1,0,?,stuka_incendiary_bomb,8238
+SBP,stuka_smoke_squad_mp,german,air,-1,0,?,stuka_smoke_bomb_mp,8241
+SBP,stuka_smoke_squad_officer_no_sight_mp,german,air,-1,0,?,stuka_smoke_bomb_no_sight,8242
+SBP,tactical_bomber_heinkel_mp,german,air,-1,0,?,tactical_bomber_heinkel_mp,8243
+SBP,tiger_ace_squad_mp,german,heavy,8,1,300.0,tiger_ace_sdkfz_181_mp,8246
+SBP,tiger_squad_mp,german,heavy,8,1,300.0,tiger_sdkfz_181_mp,8248
+SBP,combat_engineer_squad_mp,soviet,engineer,0,0,?,combat_engineer_mp,8280
+SBP,base_conscript_squad_mp,soviet,infantry,1,0,?,base_conscript_soldier_mp,8282
+SBP,conscript_squad_mp,soviet,infantry,1,0,?,conscript_soldier_mp,8284
+SBP,dshk_38_hmg_squad_mp,soviet,hmg,2,0,?,dhsk_38_machine_gun_mp dshk_weapon_crew_mp,8287
+SBP,m1910_maxim_heavy_machine_gun_squad_mp,soviet,hmg,2,0,?,m1910_maxim_heavy_machine_gun_mp maxim_weapon_crew_mp,8289
+SBP,hm-120_38_mortar_squad_mp,soviet,indirect,3,0,?,hm-120_38_mortar_mp mortar_120mm_weapon_crew_mp,8291
+SBP,pm-82_41_mortar_squad_mp,soviet,indirect,3,0,?,pm41_82mm_mortar_mp mortar_weapon_crew_mp,8293
+SBP,partisans_lmg_mp,soviet,infantry,1,0,?,partisan_troops_lmg,8294
+SBP,partisans_panzerschreck_mp,soviet,infantry,1,0,?,partisan_troops_antitank,8295
+SBP,partisans_ptrs_mp,soviet,infantry,1,0,?,partisan_troops_antitank,8296
+SBP,partisans_rifle_mp,soviet,infantry,1,0,?,partisan_troops_rifle,8297
+SBP,partisans_smg_mp,soviet,infantry,1,0,?,partisan_troops_smg,8298
+SBP,partisans_squad_mp,soviet,infantry,1,0,?,partisan_troops_squad_mp,8299
+SBP,partisan_squad_granatewerfer_34_81mm_mortar_mp,soviet,indirect,3,0,?,granatewerfer_34_81mm_mortar_mp partisan_troop_nagant_mp,8301
+SBP,partisan_squad_kar98k_rifle_mp,soviet,infantry,1,0,?,partisan_troop_kar98k_mp,8303
+SBP,partisan_squad_maxim_hmg_mp,soviet,hmg,2,0,?,m1910_maxim_heavy_machine_gun_mp partisan_troop_kar98k_mp,8305
+SBP,partisan_squad_mg42_hmg_mp,soviet,hmg,2,0,?,mg42_hmg_mp partisan_troop_nagant_mp,8307
+SBP,partisan_squad_nagant_rifle_mp,soviet,infantry,1,0,?,partisan_troop_nagant_mp,8309
+SBP,partisan_squad_pm-82_41_mortar_mp,soviet,indirect,3,0,?,pm41_82mm_mortar_mp partisan_troop_kar98k_mp,8311
+SBP,tow_partisan_squad_kar98k_rifle_mp,soviet,infantry,1,0,?,partisan_troop_kar98k_tow_mp,8316
+SBP,tow_partisan_squad_maxim_hmg_mp,soviet,hmg,2,0,?,m1910_maxim_heavy_machine_gun_mp partisan_troop_kar98k_mp,8318
+SBP,sniper_team_mp,soviet,infantry,1,0,?,sniper_mp,8321
+SBP,commissar_commander_squad_mp,soviet,infantry,1,0,?,commissar_officer_mp commissar_guard_troops_mp commissar_medic_mp,8323
+SBP,commissar_squad_mp,soviet,infantry,1,0,?,commissar_mp conscript_soldier_conscript_bodyguard_mp,8325
+SBP,soviet_officer_squad_mp,soviet,infantry,1,0,?,soviet_officer_mp,8328
+SBP,guards_airbourne_mp,soviet,infantry,1,0,?,guard_troops_airbourne_mp,8329
+SBP,guards_troops_assault_mp,soviet,infantry,1,0,?,guard_troops_assault_mp,8331
+SBP,guards_troops_mp,soviet,infantry,1,0,?,guard_troops_mp,8332
+SBP,penal_battalion_mp,soviet,infantry,1,0,?,penal_battalion_troops_mp,8334
+SBP,shock_troops_mp,soviet,infantry,1,0,?,shock_troops_mp,8336
+SBP,m2hb_50cal_hmg_soviet_squad_mp,soviet,hmg,2,0,?,m2hb_50cal_machine_gun_mp maxim_weapon_crew,8337
+SBP,cargo_plane_supply_drop_soviet_mp,soviet,air,-1,0,?,cargo_plane_supply_drop_soviet_mp,8339
+SBP,il-2_stumovik_squad_advanced_mp,soviet,air,-1,0,?,il-2_sturmovik_advanced_mp,8341
+SBP,il-2_stumovik_squad_mp,soviet,air,-1,0,?,il-2_sturmovik_mp,8342
+SBP,il-2_stumovik_squad_rocket_strafe_mp,soviet,air,-1,0,?,il-2_sturmovik_rocket_strafe_mp,8343
+SBP,il-2_stumovik_strafing_run_mp,soviet,air,-1,0,?,il-2_sturmovik_strafing_run_mp,8344
+SBP,il-2_sturmovik_anti_tank_bomb_squad_mp,soviet,air,-1,0,?,il-2_sturmovik_anti_tank_bomb_mp,8345
+SBP,il-2_sturmovik_mark_vehicle_squad_mp,soviet,air,-1,0,?,il-2_sturmovik_mark_vehicle_mp,8346
+SBP,il-2_sturmovik_recon_squad_mp,soviet,air,-1,0,?,il-2_sturmovik_recon_mp,8348
+SBP,il-2_sturmovik_rocket_sp_squad_mp,soviet,air,-1,0,?,il-2_sturmovik_rocket_sp,8351
+SBP,il-2_sturmovik_rocket_squad_mp,soviet,air,-1,0,?,il-2_sturmovik_rocket_mp,8353
+SBP,is-2_mp,soviet,heavy,8,1,340.0,is-2_heavy_tank_mp,8355
+SBP,isu-152_mp,soviet,td,7,1,340.0,isu_152_spg_mp,8358
+SBP,katyusha_bm-13n_squad_mp,soviet,rocket,9,1,7.0,katyusha_bm-13n_mp,8360
+SBP,kv-1_commander_mp,soviet,heavy,8,1,270.0,kv-1_commander_mp,8362
+SBP,kv-1_mp,soviet,heavy,8,1,340.0,kv-1_mp,8363
+SBP,kv-2_mp,soviet,heavy,8,1,300.0,kv-2_mp,8366
+SBP,kv-8_mp,soviet,heavy,8,1,260.0,kv-8_mp,8370
+SBP,m1931_203mm_b-4_howitzer_artillery_commander_mp,soviet,fixed_indirect,3,0,?,howitzer_crew203__soviet_mp m1931_203mm_b-4_howitzer_artillery_commander_mp,8372
+SBP,m1931_203mm_b-4_howitzer_artillery_mp,soviet,fixed_indirect,3,0,?,howitzer_crew_soviet_mp m1931_203mm_b-4_howitzer_artillery_mp,8373
+SBP,m1937_152mm_ml_20_artillery_mp,soviet,fixed_indirect,3,0,?,howitzer_crew_soviet_mp m1937_152mm_ml_20_artillery_mp,8375
+SBP,m3a1_scout_car_squad_mp,soviet,light,5,1,3.799999952316284,m3a1_scout_car_mp,8377
+SBP,m5_halftrack__assault_squad_mp,soviet,light,5,1,28.5,m5_halftrack_assault_mp,8378
+SBP,m5_halftrack_squad_mp,soviet,light,5,1,28.5,m5_halftrack_mp,8380
+SBP,soviet_76mm_sherman_mp,soviet,medium,6,1,160.0,sherman_soviet,8386
+SBP,m1937_53-k_45mm_at_gun_squad_mp,soviet,at,4,0,?,m1937_53-k_45mm_at_gun_mp atgunzis_crew_mp,8388
+SBP,m1942_zis-3_76mm_at_gun_squad_mp,soviet,at,4,0,?,m1942_76mm_divisional_gun_zis-3_mp atgunzis_crew_mp,8390
+SBP,su-76m_mp,soviet,td,7,1,70.0,su_76m_mp,8392
+SBP,su-85_mp,soviet,td,7,1,140.0,su_85_mp,8395
+SBP,t-70m_mp,soviet,light,5,1,70.0,t_70m_mp,8397
+SBP,t_34_76_squad_mp,soviet,medium,6,1,150.0,t_34_76_mp,8399
+SBP,t_34_85_advanced_squad_mp,soviet,medium,6,1,160.0,t_34_85_mp,8400
+SBP,t_34_85_squad_mp,soviet,medium,6,1,160.0,t_34_85_mp,8402
+SBP,zis_6_supply_truck_mp,soviet,support,-1,0,?,zis_6_supply_truck_mp,8403
+SBP,zis_6_transport_truck_mp,soviet,support,-1,1,20.0,zis_6_transport_mp,8405
+SBP,assault_pioneer_squad_mp,west_german,engineer,0,0,?,assault_pioneer_mp,8409
+SBP,fallschirmjager_squad_mp,west_german,infantry,1,0,?,fallschirmjager_mp,8410
+SBP,field_officer_squad_mp,west_german,infantry,1,0,?,field_officer_mp,8411
+SBP,terror_officer_squad_mp,west_german,infantry,1,0,?,terror_officer_mp terror_officer_guard_mp,8412
+SBP,jaeger_light_infantry_recon_squad_mp,west_german,infantry,1,0,?,jaeger_light_infantry_recon,8413
+SBP,obersoldaten_squad_mp,west_german,infantry,1,0,?,obersoldaten_mp,8414
+SBP,panzerfusilier_squad_mp,west_german,infantry,1,0,?,panzerfusilier_mp,8415
+SBP,volksgrenadier_squad_mp,west_german,infantry,1,0,?,volksgrenadier_mp,8417
+SBP,pak40_75mm_at_gun_squad_wg_mp,west_german,at,4,0,?,pak40_75mm_at_gun_wg_mp anti_tank_gun_crew_mp,8418
+SBP,raketenwerfer43_88mm_puppchen_antitank_gun_squad_mp,west_german,at,4,0,?,raketenwerfer43_88mm_puppchen_antitank_gun_mp anti_tank_gun_crew_mp,8419
+SBP,flak_emplacement,west_german,fixed_aa,2,0,?,flak_emplacement,8420
+SBP,flak_emplacement_base,west_german,fixed_aa,2,0,?,flak_emplacement_base flak_emplacement_crew_base,8421
+SBP,grw34_81mm_mortar_squad_mp,west_german,indirect,3,0,?,granatwerfer_34_81mm_mortar_wg_mp mortar_team_crew_mp,8422
+SBP,le_ig_18_inf_support_gun_squad_mp,west_german,indirect,3,0,?,le_ig_18_inf_support_gun_mp anti_tank_gun_crew_mp,8423
+SBP,mg34_heavy_machine_gun_squad_mp,west_german,hmg,2,0,?,mg34_hmg_mp mg34_hmg_crew,8424
+SBP,mg42_heavy_machine_gun_squad_wg_mp,west_german,hmg,2,0,?,mg42_hmg_wg_mp hmg_crew_mp,8425
+SBP,pak43_88mm_at_gun_squad_westgerman_mp,west_german,fixed_at,4,0,?,pak43_88mm_at_gun_westgerman_mp atgun88_crew_mp,8426
+SBP,goliath_mp,west_german,light,5,1,0.0,goliath_mp,8427
+SBP,mortar_250_halftrack_squad_westgerman_mp,west_german,indirect,3,1,11.0,mortar_light_halftrack_250_7_mp,8428
+SBP,sdkfz_251_17_flak_halftrack_squad_mp,west_german,light,5,1,11.0,halftrack_sdkfz_251_17_flak_mp,8429
+SBP,sdkfz_251_20_ir_searchlight_halftrack_squad_mp,west_german,support,-1,1,11.0,halftrack_sdkfz_251_20_ir_searchlight_mp,8430
+SBP,sdkfz_251_wurfrahmen_40_halftrack_squad_mp,west_german,rocket,9,1,11.0,halftrack_sdkfz_251_wurfrahmen_40_mp,8433
+SBP,hetzer_squad_mp,west_german,medium,6,1,180.0,hetzer_mp,8434
+SBP,okw_howitzer_105mm_le_fh18_artillery_mp,west_german,fixed_indirect,3,0,?,okw_howitzer_crew_mp okw_howitzer_105mm_le_fh18_mp,8435
+SBP,jagdpanzer_tank_destroyer_squad_mp,west_german,td,7,1,230.0,jagdpanzer_iv_sdkfz_162_mp,8436
+SBP,jagdtiger_td_squad_mp,west_german,td,7,1,450.0,jagdtiger_sdkfz_186_mp,8437
+SBP,command_king_tiger_squad_mp,west_german,heavy,8,1,375.0,king_tiger_sdkfz_182_mp,8438
+SBP,king_tiger_squad_mp,west_german,heavy,8,1,375.0,king_tiger_sdkfz_182_mp,8439
+SBP,kubelwagen_squad_mp,west_german,light,5,1,3.0,kubelwagen_type_82_mp,8440
+SBP,opel_blitz_squad_mp,west_german,support,-1,1,4.0,opel_blitz_supply_truck_west_german_mp,8441
+SBP,ostwind_squad_westgerman_mp,west_german,medium,6,1,110.0,ostwind_flak_panzer_west_german_mp,8442
+SBP,panther_ausf_g_squad_mp,west_german,medium,6,1,260.0,panther_sdkfz_171_ausf_g_mp,8443
+SBP,panther_commander_squad_mp,west_german,medium,6,1,260.0,panther_sdkfz_171_commander_mp,8444
+SBP,panzer_ii_luchs_squad_dummy_mp,west_german,light,5,1,55.0,panzer_ii_luchs_sdkfz_123_mp,8445
+SBP,panzer_ii_luchs_squad_mp,west_german,light,5,1,55.0,panzer_ii_luchs_sdkfz_123_mp,8446
+SBP,panzer_iv_ausf_j_battle_group_mp,west_german,medium,6,1,234.0,panzer_iv_sdkfz_ausf_j_mp,8447
+SBP,armored_car_sdkfz_234_squad_mp,west_german,light,5,1,25.0,puma_sdkfz_234_mp,8450
+SBP,scout_car_sdkfz221_mp,west_german,light,5,1,5.400000095367432,armored_car_sdkfz_221_mp,8451
+SBP,sturmtiger_squad_mp,west_german,heavy,8,1,220.0,sturmtiger_606_38cm_rw_61_mp,8453
+SBP,sws_halftrack_squad_mp,west_german,support,-1,1,4.0,sws_halftrack_mp,8454
+SBP,west_german_tiger_squad_mp,west_german,heavy,8,1,300.0,west_german_tiger_sdkfz_181_mp,8456
+EBP,rifle_command_mp,aef,hq,-1,0,?,,5174
+EBP,aef_mg_nest_perimeter_mp,aef,fixed_defence,2,0,?,,5189
+EBP,fighting_position_mp,aef,fixed_defence,2,0,?,,5205
+EBP,fighting_position_riflemen_mp,aef,fixed_defence,2,0,?,,5207
+EBP,british_hq_truck_mp,british,hq,-1,0,?,,5336
+EBP,brit_forward_hq_commander_mp,british,mounted,-1,0,?,,5342
+EBP,brit_forward_hq_mp,british,mounted,-1,0,?,,5343
+EBP,brit_weapon_rack_bren_lmg_mp,british,mounted,-1,0,?,,5354
+EBP,brit_weapon_rack_piat_launcher_mp,british,mounted,-1,0,?,,5355
+EBP,british_bunker_starting_position_mp,british,fixed_defence,2,0,?,,5360
+EBP,brit_17_pounder_gun_mp,british,mounted,-1,0,?,,5366
+EBP,brit_17_pounder_pit_commander_mp,british,mounted,-1,0,?,,5367
+EBP,brit_17_pounder_pit_mp,british,mounted,-1,0,?,,5368
+EBP,brit_25_pounder_howitzer_mp,british,mounted,-1,0,?,,5369
+EBP,brit_3_inch_mortar_emplacement,british,mounted,-1,0,?,,5370
+EBP,brit_3_inch_mortar_emplacement_commander_mp,british,mounted,-1,0,?,,5371
+EBP,brit_bofors_40mm_autocannon_commander_mp,british,mounted,-1,0,?,,5372
+EBP,brit_bofors_40mm_autocannon_mp,british,mounted,-1,0,?,,5373
+EBP,german_hq_mp,german,hq,-1,0,?,,5450
+EBP,axis_bunker_starting_position_mp,german,fixed_defence,2,0,?,,5457
+EBP,bunker_mp,german,fixed_defence,2,0,?,,5460
+EBP,bunker_of_death_mp,german,fixed_defence,2,0,?,,5461
+EBP,concrete_bunker_commander_mp,german,fixed_defence,2,0,?,,5462
+EBP,hq_mp,soviet,hq,-1,0,?,,5647
+EBP,dshk_38_commander_machine_gun_nest_mp,soviet,fixed_defence,2,0,?,,5666
+EBP,machine_gun_nest_mp,soviet,fixed_defence,2,0,?,,5672
+EBP,heavy_armor_support_mp,west_german,sws_medical,-1,0,?,,5888
+EBP,west_german_hq_mp,west_german,hq,-1,0,?,,5889
+EBP,infantry_support_mp,west_german,sws_flak,2,0,?,,5891
+EBP,light_armor_support_mp,west_german,sws_repair,-1,0,?,,5892
+EBP,base_flak_gun_mp,west_german,fixed_defence,2,0,?,,5903
+EBP,bunker_westgerman_mp,west_german,fixed_defence,2,0,?,,5906
+EBP,flak_emplacement,west_german,mounted,-1,0,?,,5907
+EBP,flak_emplacement_base,west_german,mounted,-1,0,?,,5908

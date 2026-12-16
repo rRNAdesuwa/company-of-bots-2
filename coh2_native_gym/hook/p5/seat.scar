@@ -1,0 +1,175 @@
+-- Inside Gym_NewSlot. Validate independently of lobby/world enumeration order.
+local st=GYM_STATE
+st.ally_cmd_blocked,st.captures,st.frames,st.unknown,st.checked=0,0,0,0,0
+st.issued,st.participated,st.pointOwner={},{},{}
+local function P5Fault(reason)
+    st.ended=true
+    Gym_EmitLog("FATAL_P5_"..reason)
+    error(reason)
+end
+
+local function Gym_FindPlayers()
+    local n=World_GetPlayerCount()
+    if n~=table.getn(P5_RACES) then P5Fault("SIZE") end
+    local own,used,ids,ally,enemy=nil,{},{},{},{}
+    for i=1,n do
+        local p=World_GetPlayerAt(i)
+        local pid,t,h=Player_GetID(p),Player_GetTeam(p),Player_IsHuman(p)
+        local race=Player_GetRaceName(p)
+        if race=="usf" or race=="american" then race="aef" end
+        local ai,on,diff=AI_IsAIPlayer(p),AI_IsEnabled(p),AI_GetDifficulty(p)
+        local match=nil
+        for j=1,n do
+            if not used[j] and P5_RACES[j]==race and t==((j-1)%2) and h==(j==1) then match=j; break end
+        end
+        if not match or ids[pid] or PromoterCapability_IsEmbeddedObserver(p)
+            or ai~=(not h) or on~=(not h) or diff~=(h and 0 or 3)
+            or Player_GetMaxPopulation(p,CT_Personnel)~=100 then P5Fault("IDENTITY_"..tostring(pid)) end
+        used[match]=true
+        ids[pid]=race..t..tostring(h)
+        if st.identities and st.identities[pid]~=ids[pid] then P5Fault("TRANSFER") end
+        if h then own=p elseif t==0 then ally[pid]=p else enemy[pid]=p end
+        if not st.identities then
+            Gym_EmitLog(string.format("P5_PLAYER pid=%d team=%d race=%s human=%s ai=%s enabled=%s actualDiff=%d",
+                pid,t,race,tostring(h),tostring(ai),tostring(on),diff))
+        end
+    end
+    if not own or (st.ownPid and st.ownPid~=Player_GetID(own)) then P5Fault("HUMAN") end
+    st.identities,st.ownPid,st.own_player,st.ally_players,st.enemy_players=ids,Player_GetID(own),own,ally,enemy
+    return own
+end
+
+local function Visible(p,s)
+    return Player_CanSeeSquad(p,s,ANY)==true and Player_CanSeePosition(p,Squad_GetPosition(s))==true
+end
+
+local function OwnedSquad(s,id,pid)
+    return s~=nil and Squad_GetGameID(s)==id and World_OwnsSquad(s)==false
+        and Player_GetID(Squad_GetPlayerOwner(s))==pid
+end
+local function OwnedEntity(e,id,pid)
+    return e~=nil and Entity_IsSpawned(e)==true and Entity_GetGameID(e)==id and World_OwnsEntity(e)==false
+        and Player_GetID(Entity_GetPlayerOwner(e))==pid
+end
+local function Authorized(f,sq,ent,en,pts)
+    local op,id,target=f[1],tonumber(f[2]),tonumber(f[3])
+    local pid=st.ownPid
+    if op=="PHASE" or op=="PROD" or op=="HQUPG" then return OwnedEntity(ent[id],id,pid) end
+    if not OwnedSquad(sq[id],id,pid) then return false end
+    if op=="REP" then return OwnedSquad(sq[target],target,pid) end
+    if op=="RESUME" or op=="BREP" then return OwnedEntity(ent[target],target,pid) end
+    if op=="CAP" then return pts[target]~=nil and Entity_IsSpawned(pts[target]) and Entity_GetGameID(pts[target])==target end
+    if op=="ATK" or op=="SNARE" or op=="ABIL" then
+        local v=en[target]
+        if not v or not Visible(st.own_player,v) or not st.enemy_players[st.visible_opp[target]]
+            or not OwnedSquad(v,target,st.visible_opp[target]) then return false end
+        if op=="ABIL" then
+            local pos=Squad_GetPosition(v)
+            for _,friend in pairs(st.friends) do
+                local a=Squad_GetPosition(friend)
+                if (a.x-pos.x)^2+(a.z-pos.z)^2<64 then return false end
+            end
+        end
+        return true
+    end
+    return op=="BUILD" or op=="SQUPG" or op=="REINF" or op=="AMOVE" or op=="MOVE"
+        or op=="RET" or op=="SPRINT" or op=="FACE"
+end
+
+local function P5Confirm(f)
+    if f[1]=="CAP" then st.issued[tonumber(f[2])]=tonumber(f[3]) end
+    if f[1]=="CAP" or f[1]=="PROD" then
+        Gym_EmitLog(string.format("P5_SENT frame=%d op=%s actor=%s target=%s",st.frames,f[1],f[2],f[3]))
+    end
+end
+
+local function P5ReadVisible(own)
+    local a,e,fort,targets={},{},{},{}
+    st.friends,st.visible_opp={},{}
+    local function scan(players,friend)
+        for pid,p in pairs(players) do
+            local sg=Player_GetSquads(p)
+            for i=1,SGroup_CountSpawned(sg) do
+                local s=SGroup_GetSpawnedSquadAt(sg,i)
+                if s and Visible(own,s) then
+                    local id=Squad_GetGameID(s)
+                    if OwnedSquad(s,id,pid) then
+                        local bp=Gym_ShortBP(Squad_GetBlueprint(s))
+                        local c=P5_SBP[bp]
+                        if not c then st.unknown=st.unknown+1
+                        elseif c.role>=0 and (not friend or not (Squad_IsRetreating and Squad_IsRetreating(s))) then
+                            local pos=Squad_GetPosition(s)
+                            local ok,sup=pcall(Squad_GetSuppression,s)
+                            local line=string.format("%s|%d|%d|%.1f|%.1f|%.2f|%d|%d|%d|%d|%.2f",
+                                friend and "A" or "E",id,c.role,pos.x,pos.z,Squad_GetHealthPercentage(s) or 1,
+                                c.veh,c.role==2 and 1 or 0,c.role==4 and 1 or 0,c.role==3 and 1 or 0,(ok and sup) or 0)
+                            if friend then table.insert(a,line)
+                            else
+                                st.visible_opp[id]=pid
+                                targets[id]=s
+                                table.insert(e,line)
+                            end
+                        end
+                        if friend then st.friends[id]=s end
+                    end
+                end
+            end
+            if not friend then
+                local eg=Player_GetEntities(p)
+                for i=1,EGroup_CountSpawned(eg) do
+                    local v=EGroup_GetSpawnedEntityAt(eg,i)
+                    if v and Player_CanSeeEntity(own,v)==true and Player_CanSeePosition(own,Entity_GetPosition(v))==true then
+                        local c=P5_EBP[Gym_ShortBP(Entity_GetBlueprint(v))]
+                        -- Mounted objects, including both parts of a 17-pounder, are SBP-only.
+                        if c and c.role>=0 and OwnedEntity(v,Entity_GetGameID(v),pid) and (Entity_GetBuildingProgress(v) or 0)>=1 then
+                            local pos=Entity_GetPosition(v)
+                            table.insert(fort,string.format("F|%d|%d|%.1f|%.1f|1|0|1|0|0|0",
+                                Entity_GetGameID(v),c.role,pos.x,pos.z))
+                        end
+                    end
+                end
+            end
+        end
+    end
+    scan(st.ally_players,true)
+    scan(st.enemy_players,false)
+    return a,e,fort,targets
+end
+
+local function P5Points(own,squads)
+    local lines,pts={},{}
+    for _,p in ipairs(st.points) do
+        local v,id=p.ent,p.eid
+        pts[id]=v
+        local pid,team,credit,supply=0,-1,0,0
+        local pos=Entity_GetPosition(v)
+        -- Read non-public owners only where the controlled player can see.
+        if p.kind==3 or Player_CanSeePosition(own,pos)==true then
+            if not World_OwnsEntity(v) then
+                pid=Player_GetID(Entity_GetPlayerOwner(v))
+                if pid==st.ownPid or st.ally_players[pid] then team=0
+                elseif st.enemy_players[pid] then team=1 end
+            end
+            if team==0 and World_IsInSupply(own,pos)==true then supply=1 end
+            local sid=st.participated[id]
+            if sid and squads[sid] and pid==st.ownPid and st.pointOwner[id]~=pid then
+                credit=sid
+                st.captures=st.captures+1
+                Gym_EmitLog(string.format("P5_CAPTURE frame=%d pid=%d sid=%d eid=%d kind=%d",st.frames+1,pid,sid,id,p.kind))
+            end
+            st.pointOwner[id]=pid
+        end
+        st.participated[id]=nil
+        if team~=0 then
+            for sid,s in pairs(squads) do
+                if st.issued[sid]==id and SQUADSTATEID_Capture~=nil and Squad_GetActiveCommand(s)==SQUADSTATEID_Capture then
+                    local a=Squad_GetPosition(s)
+                    if (a.x-p.x)^2+(a.z-p.z)^2<324 then st.participated[id]=sid end
+                end
+            end
+        end
+        table.insert(lines,string.format("P|%d|%d|%.1f|%.1f|%d|%d|%d",p.kind,team,p.x,p.z,id,supply,credit))
+    end
+    return lines,pts
+end
+
