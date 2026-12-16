@@ -15,6 +15,9 @@ struct GymSeat {
     bool (*begin)(void (*)(const char*,...));
     bool (*step)(const char*, std::string&, float&);
     bool (*finish)(const GymEnd&);
+#ifdef COH2_GYM_TACTICAL
+    std::string (*tactic)(const char*);
+#endif
 };
 const GymSeat& GermanSeat();
 
@@ -38,6 +41,9 @@ inline const GymSeat seat{
     },
     [](const GymEnd& e) {
         return FinishEpisode(e.winner,e.team,e.own,e.other,e.seconds,e.buildings,e.units,e.ok,e.fail,true);
-    }
+    },
+#ifdef COH2_GYM_TACTICAL
+    [](const char* s) { return tactical.request(s); },
+#endif
 };
 }

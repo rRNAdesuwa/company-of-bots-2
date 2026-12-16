@@ -48,7 +48,7 @@ def stage_local_items(user, seed_user=None):
 
 
 @contextmanager
-def private_archive_pool(*, human=None):
+def private_archive_pool(*, human=None, preserve_on_error=False):
     """Share the existing staged archives without copying them to the gym."""
     if not (ARCHIVES / "Data.sga").is_file():
         raise FileNotFoundError(f"No staged archive pool at {ARCHIVES}")
@@ -62,12 +62,17 @@ def private_archive_pool(*, human=None):
     if scratch.parent != GYM or not scratch.name.startswith(".gym_pool_"):
         raise ValueError(f"Unexpected staging directory: {scratch}")
     old = os.environ.get("COH2_GYM_ARCHIVES")
+    preserve = False
     try:
         import _winapi
         archives = scratch / "Archives"
         _winapi.CreateJunction(str(ARCHIVES), str(archives))
         os.environ["COH2_GYM_ARCHIVES"] = str(archives)
-        yield
+        try:
+            yield
+        except BaseException:
+            preserve = preserve_on_error
+            raise
     finally:
         if old is None:
             os.environ.pop("COH2_GYM_ARCHIVES", None)
@@ -77,7 +82,10 @@ def private_archive_pool(*, human=None):
         # also skips junction contents on supported versions of Python.
         if archives.is_junction():
             archives.rmdir()
-        shutil.rmtree(scratch)
+        if preserve:
+            print(f"[STAGING] retained after error: {scratch}", flush=True)
+        else:
+            shutil.rmtree(scratch)
 
 
 def _checked_root(root):

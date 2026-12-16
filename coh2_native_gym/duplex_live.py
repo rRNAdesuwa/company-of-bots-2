@@ -1,4 +1,4 @@
-"""Opt-in Soviet MJA4 shadow. One thread owns every stream in this worker."""
+"""Read-only MJA4 shadow. One thread owns every stream in this worker."""
 from __future__ import annotations
 
 import ctypes as ct
@@ -64,7 +64,7 @@ class Inbox:
 
 
 class Shadow:
-    def __init__(self, weights, output, inbox=None):
+    def __init__(self, weights, output, inbox=None, *, group_text=False):
         self.lib = runtime()
         name = "Local\\GymDuplex_" + uuid.uuid4().hex
         if not self.lib.live_open(str(weights).encode("mbcs"), name.encode("ascii")):
@@ -78,6 +78,7 @@ class Shadow:
         self.streams = {}
         self.speakers = {}
         self.meta = {}
+        self.utterances = {} if group_text else None
         self.last = None
         self.ep = 0
         self.chunk = ct.create_string_buffer(3)
@@ -91,6 +92,19 @@ class Shadow:
 
     def emit(self, event, sq, **data):
         row = dict(event=event, ep=self.ep, squad=sq, **self.meta[sq], **self.state(sq), **data)
+        # Two squads may publish alternating characters on the same frame.
+        # Only concatenate bytes that passed the existing per-character gate.
+        if self.utterances is not None and event in ("text","low_margin","end_text"):
+            epoch,chars,filtered = self.utterances.get(sq,(None,[],False))
+            if epoch != row["epoch"]:
+                chars,filtered = [],False
+            if event=="end_text":
+                row.update(utterance="".join(chars),filtered=filtered)
+                self.utterances.pop(sq,None)
+            else:
+                if event=="text":
+                    chars.append(data["text"])
+                self.utterances[sq] = (row["epoch"],chars,filtered or event=="low_margin")
         self.log.write(json.dumps(row,ensure_ascii=False,allow_nan=False,separators=(",",":"))+"\n")
 
     def input(self, sq, line):
@@ -147,6 +161,8 @@ class Shadow:
                     self.streams.clear()
                     self.meta.clear()
                     self.speakers.clear()
+                    if self.utterances is not None:
+                        self.utterances.clear()
                 if sq not in self.streams:
                     stream = ct.create_string_buffer(self.lib.live_size())
                     if not self.lib.live_init(stream):
@@ -211,4 +227,5 @@ class Shadow:
             raise self.error
         if not ok:
             raise RuntimeError("incomplete shadow stream")
+        return dict(produced=counts[0], consumed=counts[1], dropped=counts[2])
 

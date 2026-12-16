@@ -106,7 +106,10 @@ MAP_SCENARIOS = {
 }
 
 
-def build_gym_scar(out_path: Path, own_faction: str, opp_diff: int, *, german_1v1: bool = False, selfplay: bool = False) -> Path:
+def build_gym_scar(out_path: Path, own_faction: str, opp_diff: int, *, german_1v1: bool = False,
+                   selfplay: bool = False, tactical_branch: bool = False, tactical_r3: bool = False) -> Path:
+    if tactical_r3 and not tactical_branch:
+        raise ValueError("R3 requires --tactical-branch")
     base = BASE_SCAR.read_text(encoding="utf-8")
     old_poll = "Rule_AddInterval(PromoterCapability_CommandBridge_Poll, 0.1, 1000)"
     old_stat = "Rule_AddInterval(PromoterCapability_WriteSessionStatus, 0.1, 1000)"
@@ -190,6 +193,17 @@ def build_gym_scar(out_path: Path, own_faction: str, opp_diff: int, *, german_1v
     if os.getenv("COH2_GYM_TRACE_DIR"):
         header += "GYM_AUDIT = true\n"
     ext = GYM_EXT_SCAR.read_text(encoding="utf-8")
+    reverse = os.getenv("COH2_GYM_SAFE_REVERSE") == "1"
+    audit = os.getenv("COH2_GYM_AT_AUDIT") == "1"
+    protect = os.getenv("COH2_GYM_SAFE_ANTI_ARMOR") == "1"
+    if tactical_branch:
+        if reverse or audit or protect or os.getenv("COH2_GYM_EXT_SCAR"):
+            raise ValueError("tactical rollouts cannot mix custom SCAR or rule overrides")
+        from tactical_branch import instrument
+        ext = instrument(ext, r3=tactical_r3)
+    elif reverse or audit or protect:
+        from tactical_exec import instrument
+        ext = instrument(ext, reverse, audit, protect)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(header + base + "\n" + ext, encoding="utf-8")
     return out_path
@@ -198,7 +212,24 @@ def build_gym_scar(out_path: Path, own_faction: str, opp_diff: int, *, german_1v
 def run_gym_smoke(worker_id: int, faction: str, diff: int, model_path: Path, batch_root: Path,
                   traj_dir: Path, count: int = 1, tickets: int = 500, burst: int = 8,
                   explore: bool = False, map_id: str = "across_the_rhine_2v2",
-                  realtime: bool = False) -> dict:
+                  realtime: bool = False, export_playback: bool = False) -> dict:
+    if export_playback and (not realtime or explore):
+        raise ValueError("Use --realtime for deterministic playback export")
+    if realtime and not explore:
+        # Match the external launcher. A fresh private stage per game keeps
+        # the two human seats and replay writer independent across games.
+        from realtime_duel import run_one_realtime
+        episodes, gym_logs = [], []
+        for ep in range(1, count + 1):
+            result = run_one_realtime(faction, model_path, batch_root, map_id, diff, tickets,
+                                      worker_id=worker_id, episode=ep, export_playback=export_playback,
+                                      traj_dir=traj_dir)
+            episodes.append(result)
+            for line in Path(result["log"]).read_text("utf-8", errors="replace").splitlines():
+                if any(key in line for key in ("gym_engine:", "GYM_EP_END", "GYM_STEP", "GYM_LUA:")):
+                    gym_logs.append(line)
+        return {"faction": faction, "diff": diff, "episodes": episodes, "gym_logs": gym_logs,
+                "traj_files": [str(p) for p in sorted(traj_dir.glob("*.traj"))]}
     scar_file = batch_root / f"rl_gym_{faction}_d{diff}.scar"
     build_gym_scar(scar_file, own_faction=faction, opp_diff=diff)
 
@@ -350,11 +381,12 @@ def main():
     p.add_argument("--worker-id", type=int, default=0)
     p.add_argument("--map", type=str, default="across_the_rhine_2v2")
     p.add_argument("--realtime", action="store_true", help="Run unaccelerated 1x visible real-time match (no burst, no prune)")
+    p.add_argument("--export-playback", action="store_true", help="Also copy completed realtime replays to Documents")
     args = p.parse_args()
     res = run_gym_smoke(
         args.worker_id, args.faction, args.diff, args.model, args.batch_root,
         args.batch_root / "trajs", count=args.count, tickets=args.tickets,
-        map_id=args.map, realtime=args.realtime,
+        map_id=args.map, realtime=args.realtime, export_playback=args.export_playback,
     )
     print(json.dumps(res, indent=2), flush=True)
 

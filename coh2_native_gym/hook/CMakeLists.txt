@@ -13,6 +13,21 @@ add_library(coh2_fastsim_bridge SHARED
 )
 
 target_include_directories(coh2_fastsim_bridge PRIVATE src)
+option(COH2_GYM_TACTICAL "Build the optional tactical sidecar bridge" OFF)
+option(COH2_GYM_VISIBLE_DUEL "Allow the private 1x duel launcher on the visible desktop" OFF)
+if(COH2_GYM_TACTICAL)
+    set(tactical_tree "${CMAKE_SOURCE_DIR}/build/tactical")
+    if(COH2_GYM_VISIBLE_DUEL)
+        set(tactical_tree "${CMAKE_SOURCE_DIR}/build/realtime_tactical")
+    endif()
+    if(NOT CMAKE_BINARY_DIR STREQUAL tactical_tree)
+        message(FATAL_ERROR "Use the dedicated tactical build tree: ${tactical_tree}")
+    endif()
+    target_compile_definitions(coh2_fastsim_bridge PRIVATE COH2_GYM_TACTICAL=1)
+endif()
+if(COH2_GYM_VISIBLE_DUEL)
+    target_compile_definitions(coh2_fastsim_bridge PRIVATE COH2_GYM_VISIBLE_DUEL=1)
+endif()
 target_compile_definitions(coh2_fastsim_bridge PRIVATE
     WIN32_LEAN_AND_MEAN
     NOMINMAX

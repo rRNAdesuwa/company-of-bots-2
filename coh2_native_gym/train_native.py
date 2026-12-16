@@ -66,6 +66,9 @@ def spawn_worker(
     summary_out: Path | None = None,
     german_1v1: bool = False,
     selfplay_german: Path | None = None,
+    archive_replays: bool = False,
+    export_playback: bool = False,
+    tactical: list[str] | None = None,
 ) -> subprocess.Popen:
     cmd = [
         sys.executable,
@@ -91,10 +94,16 @@ def spawn_worker(
     ]
     if selfplay_german:
         cmd += ["--selfplay-german", str(selfplay_german)]
+    if tactical:
+        cmd += tactical
     if german_1v1:
         cmd.append("--german-1v1")
     if summary_out is not None:
         cmd += ["--summary-out", str(summary_out)]
+    if archive_replays:
+        cmd.append("--archive-replays")
+    if export_playback:
+        cmd.append("--export-playback")
     log_path = run_dir / f"worker_w{wid:02d}.stdout.log"
     with log_path.open("a", encoding="utf-8") as lf:
         return subprocess.Popen(cmd, stdout=lf, stderr=subprocess.STDOUT)
@@ -130,6 +139,8 @@ def main() -> int:
 
     ap = argparse.ArgumentParser()
     ap.add_argument("--mode", choices=["train", "eval", "selfplay"], default="train")
+    ap.add_argument("--archive-replays", action="store_true", help="Eval only: archive each native replay under --out-dir")
+    ap.add_argument("--export-playback", action="store_true", help="Also copy eval replays to Documents")
     ap.add_argument("--faction", choices=["soviet", "german"])
     ap.add_argument("--diff", type=int, choices=range(4), default=2, help="0=Easy, 1=Standard, 2=Hard, 3=Expert")
     ap.add_argument("--german-1v1", action="store_true",
@@ -190,10 +201,29 @@ def main() -> int:
     ap.add_argument("--temp-pt", type=float, default=0.60)
     ap.add_argument("--temp-gate", type=float, default=0.35)
     ap.add_argument("--stagger-s", type=float, default=2.5)
+    ap.add_argument("--tactical-branch", action="store_true")
+    ap.add_argument("--tactical-r3", action="store_true",
+                    help="P4: balanced mask families and symmetric 20 s own-squad loss credit")
+    ap.add_argument("--tactical-soviet", type=Path)
+    ap.add_argument("--tactical-german", type=Path)
+    ap.add_argument("--tactical-seed", type=int, default=42)
+    ap.add_argument("--tactical-temp", type=float, default=3.)
+    ap.add_argument("--tactical-lr", type=float, default=.003)
+    ap.add_argument("--tactical-clip", type=float, default=.2)
+    ap.add_argument("--tactical-ent", type=float, default=.003)
+    ap.add_argument("--tactical-kl", type=float, default=.012)
     args = ap.parse_args()
+    args.archive_replays |= args.export_playback
+    if args.archive_replays and args.mode != "eval":
+        ap.error("Replay export is for evaluation only")
     for key in ("SELFPLAY", "SHADOW_QUEUE", "DUPLEX_SINGLE", "DUPLEX_MJA", "DUPLEX_INPUT", "LEGACY_EVAL"):
         os.environ.pop("COH2_GYM_" + key, None)
     pair = args.mode == "selfplay"
+    if args.tactical_branch:
+        import tactical_branch
+        tactical_branch.configure(args, ap)
+    elif args.tactical_soviet or args.tactical_german or args.tactical_r3:
+        ap.error("sidecars require --tactical-branch")
     if args.maps is None:
         args.maps = ",".join(DEFAULT_MAPS) if pair else DEFAULT_MAPS[0]
     if args.batch_eps is None:
@@ -210,7 +240,8 @@ def main() -> int:
         ap.error("anchors require selfplay training, a positive interval and feasible win floors")
     if pair:
         if (not args.init_soviet or not args.init_german or args.init_model or args.faction
-                or args.sample_eval or args.german_1v1 or args.legacy_german_eval or args.tickets != 500
+                or (args.sample_eval and not (args.tactical_branch and args.freeze))
+                or args.german_1v1 or args.legacy_german_eval or args.tickets != 500
                 or not args.isolated_stage):
             ap.error("selfplay needs --init-soviet, --init-german, --reuse-archives and two standard 500-ticket slots")
         if (not 0 <= args.history_prob <= 1 or args.history_size < 1 or args.anchor_every < 0
@@ -262,10 +293,13 @@ def main() -> int:
         ap.error("at least one map is required")
     if args.isolated_stage:
         from isolated_stage import private_archive_pool
-        with private_archive_pool(human=args.faction == "soviet" or args.german_1v1):
+        options = {"preserve_on_error": True} if args.archive_replays else {}
+        with private_archive_pool(human=args.faction == "soviet" or args.german_1v1, **options):
             if pair:
                 import selfplay
                 return selfplay.run(args, sys.modules[__name__])
+            if args.tactical_branch:
+                return tactical_branch.run(args, sys.modules[__name__])
             return run(args)
     return run(args)
 
@@ -354,6 +388,8 @@ def run(args: argparse.Namespace) -> int:
                 temp_mac=args.temp_mac, temp_mic=args.temp_mic,
                 temp_pt=args.temp_pt, temp_gate=args.temp_gate,
                 summary_out=s_out, german_1v1=args.german_1v1,
+                **({"archive_replays": True, "export_playback": args.export_playback}
+                   if args.archive_replays else {}),
             )
             procs[wid] = (p, mid, midx)
             if i + 1 < args.workers:

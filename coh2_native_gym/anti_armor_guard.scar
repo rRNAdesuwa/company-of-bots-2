@@ -1,0 +1,172 @@
+-- Filters the proposed list once, before dispatch. Only the final issued commands feed attribution.
+local function Gym_ATGuard(at,emit,split,suffix)
+    local known,cool,counts={},{},{}
+    local function bp(s) return at.short(Squad_GetBlueprint(s)) end
+    local function log(now,sid,tid,action,why,op)
+        counts[action]=(counts[action] or 0)+1
+        emit(string.format("SAFE_AT t=%.2f sid=%d target=%d action=%s n=%d why=%s op=%s",
+            now,sid,tid,action,counts[action],why,op))
+    end
+    local function targets(sq,visible)
+        local g=SGroup_CreateIfNotFound("__at_guard"..suffix)
+        SGroup_Clear(g)
+        Squad_GetAttackTargets(sq,g)
+        local out={}
+        for i=1,SGroup_CountSpawned(g) do
+            local id=Squad_GetGameID(SGroup_GetSpawnedSquadAt(g,i))
+            if visible[id] then out[id]=visible[id] end
+        end
+        return out
+    end
+    local function covered(own,who,vehicle,tid)
+        local q=Squad_GetPosition(vehicle)
+        for _,ally in pairs(own) do
+            if ally~=who and not Squad_IsRetreating(ally) then
+                local name=bp(ally)
+                local d=at.dist(Squad_GetPosition(ally),q)
+                local gun=name=="m1942_zis-3_76mm_at_gun_squad_mp" or name=="pak40_75mm_at_gun_squad_mp"
+                local strong=(at.armor[name] or 0)>=100 or gun
+                local item=at.infantry[name] and d<=32 and at.held(ally)
+                if (strong and d<=55) or (item and item~="unknown") then
+                    if targets(ally,{[tid]=vehicle})[tid] then return true end
+                    if strong then
+                        for i=0,Squad_Count(ally)-1 do
+                            local e=Squad_EntityAt(ally,i)
+                            if e and Entity_IsSpawned(e) and Entity_CanAttackNow(e,q) then return true end
+                        end
+                    end
+                end
+            end
+        end
+        return false
+    end
+    local function relief(player,sq,p,q,pts,home,visible,order)
+        if home and (at.dist(home,p)<42 or at.dist(home,q)<45) then return "hq" end
+        if home then
+            for _,enemy in pairs(visible) do
+                if at.dist(home,Squad_GetPosition(enemy))<35 then return "hq" end
+            end
+        end
+        for id,pt in pairs(pts) do
+            if at.dist(p,Entity_GetPosition(pt))<=12 then
+                local progress=Player_GetStrategicPointCaptureProgress(player,pt)
+                if progress and progress>=0.65 and progress<1 then return "capture" end
+            end
+        end
+        if order and order[1]=="CAP" and not pts[tonumber(order[3])] then return "unknown_point" end
+    end
+    local function change(player,sid,sq,own,visible,pts,home,order,now)
+        if (cool[sid] or 0)>now or Squad_IsRetreating(sq) or Squad_IsPinned(sq)
+            or Squad_IsInHoldEntity(sq) or Squad_IsInHoldSquad(sq) then return end
+        -- Player_GetSquads can include reinforcements before their first active state.
+        local ok,active=pcall(Squad_GetActiveCommand,sq)
+        if not ok then return end
+        if active~=SQUADSTATEID_Idle and active~=SQUADSTATEID_Combat
+            and active~=SQUADSTATEID_AttackMove and active~=SQUADSTATEID_Capture then return end
+        if not Squad_IsUnderAttack(sq,3) then return end
+        local p=Squad_GetPosition(sq)
+        local best,tid,d=nil,nil,18
+        for id,v in pairs(targets(sq,visible)) do
+            if (known[id] or 0)>=100 then
+                local dist=at.dist(p,Squad_GetPosition(v))
+                if dist<=d and (dist<d or not tid or id<tid) then best,tid,d=v,id,dist end
+            end
+        end
+        if not best or d<0.1 then return end
+        local kind,why=at.qualify(player,sq,best,d)
+        if kind~="NONE" then return end
+        local q=Squad_GetPosition(best)
+        local op=order and order[1] or "existing"
+        local exempt=relief(player,sq,p,q,pts,home,visible,order)
+        if not exempt and covered(own,sq,best,tid) then exempt="support" end
+        if exempt then
+            log(now,sid,tid,"keep",exempt,op)
+            return
+        end
+        -- Prefer an already in-range escort. Never chase a target beyond the vehicle.
+        local escort,radius=nil,23
+        for id,enemy in pairs(visible) do
+            if at.infantry[bp(enemy)] and not Squad_IsRetreating(enemy) then
+                local u=Squad_GetPosition(enemy)
+                local r=at.dist(p,u)
+                if r<=radius and (r<radius or not escort or id<escort) and at.dist(u,q)<=20
+                   and (u.x-p.x)*(q.x-p.x)+(u.z-p.z)*(q.z-p.z)<0.75*d*d then
+                    escort,radius=id,r
+                end
+            end
+        end
+        local cmd
+        if escort then
+            -- No coordinates for the escort either: no implicit attack-move on loss.
+            cmd=string.format("ATK|%d|%d",sid,escort)
+            log(now,sid,tid,"escort",why,op)
+        else
+            if d>15 or Squad_GetCoverLevel(sq)==2 or Squad_GetHealthPercentage(sq)>0.86 then return end
+            -- Under fire may refer to a different attacker. Require a mutual lock for displacement.
+            if not targets(best,{[sid]=sq})[sid] then
+                log(now,sid,tid,"keep","no_lock",op)
+                return
+            end
+            local x,z=p.x+7*(p.x-q.x)/d,p.z+7*(p.z-q.z)/d
+            if not Player_CanSeePosition(player,World_Pos(x,0,z)) then return end
+            cmd=string.format("MOVE|%d|%.2f|%.2f",sid,x,z)
+            log(now,sid,tid,"pull",why,op)
+        end
+        cool[sid]=now+18
+        return cmd
+    end
+    local function filter(raw,player,own,enemies,pts,home)
+        local now=World_GetGameTime()
+        local visible,eligible,commands,busy={},{},{},{}
+        local heavy=false
+        for id,sq in pairs(enemies) do
+            if Player_CanSeeSquad(player,sq,ANY) then
+                visible[id]=sq
+                known[id]=at.armor[bp(sq)] or 0
+                if known[id]>=100 then heavy=true end
+            end
+        end
+        for _,line in ipairs(split(raw,";")) do
+            if line~="" then
+                local f=split(line,"|")
+                local op,sid,tid=f[1],tonumber(f[2]),tonumber(f[3])
+                local sq=own[sid]
+                local block=false
+                if sq and at.infantry[bp(sq)] then
+                    if op=="ATK" and (known[tid] or 0)>=100 then
+                        local target=visible[tid]
+                        local d=target and at.dist(Squad_GetPosition(sq),Squad_GetPosition(target)) or math.huge
+                        local kind,why=at.qualify(player,sq,target,d)
+                        if kind=="NONE" or not target then
+                            block=true
+                            log(now,sid,tid,target and "block" or "lost",why,op)
+                        end
+                    end
+                    if op=="CAP" or op=="AMOVE" then
+                        if eligible[sid] then busy[sid]=true end
+                        eligible[sid]={#commands+1,f}
+                    elseif not block then busy[sid]=true end
+                end
+                if not block then table.insert(commands,line) end
+            end
+        end
+        if heavy then
+            local ids={}
+            for id,sq in pairs(own) do
+                if not busy[id] and at.infantry[bp(sq)] then table.insert(ids,id) end
+            end
+            table.sort(ids)
+            for _,sid in ipairs(ids) do
+                local row=eligible[sid]
+                local cmd=change(player,sid,own[sid],own,visible,pts,home,row and row[2],now)
+                if cmd then commands[row and row[1] or #commands+1]=cmd end
+            end
+        end
+        return table.concat(commands,";")
+    end
+    return function(raw,...)
+        local ok,result=pcall(filter,raw,...)
+        if not ok then emit("SAFE_AT error "..tostring(result)); return raw end
+        return result
+    end
+end

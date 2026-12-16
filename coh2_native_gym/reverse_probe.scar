@@ -1,0 +1,175 @@
+-- Private two-seat scripted experiment. Never included in a policy session.
+local types = {
+    {"t_34_76_squad_mp", "t_34_76_mp", "soviet"},
+    {"panzer_iv_squad_mp", "panzer_iv_sdkfz_161_mp", "german"},
+    {"m1942_zis-3_76mm_at_gun_squad_mp", "m1942_76mm_divisional_gun_zis-3_mp", "soviet"},
+    {"pak40_75mm_at_gun_squad_mp", "pak40_75mm_at_gun_mp", "german"}
+}
+local players, cases = {}, {}
+local index, trial, targets = 0, nil, nil
+local function pos(x,z) return World_Pos(x,0,z) end
+local function bit(v) if v then return 1 else return 0 end end
+local function short(bp)
+    local name=string.lower(BP_GetName(bp))
+    return (string.gsub(string.match(name,"([^/\\]+)$") or name,"%.rgd$",""))
+end
+local function spawn(slot, def, at, facing)
+    local sg = SGroup_CreateIfNotFound(slot)
+    SGroup_Clear(sg)
+    local p = players[def[3]]
+    Util_CreateSquads(p,sg,BP_GetSquadBlueprint(def[1]),at,nil,1,nil,false,nil,nil,facing)
+    local sq = SGroup_GetSpawnedSquadAt(sg,1)
+    Squad_SetPosition(sq,at,facing)
+    Squad_SetInvulnerable(sq,true,40)
+    Squad_SetInvulnerableToCritical(sq,true)
+    return {p=p,group=sg,sq=sq,def=def}
+end
+local function body(a)
+    for i=0,Squad_Count(a.sq)-1 do
+        local e=Squad_EntityAt(a.sq,i)
+        if e and Entity_IsSpawned(e) then
+            if short(Entity_GetBlueprint(e))==a.def[2] then return e end
+        end
+    end
+    error("missing entity "..a.def[2])
+end
+local function begin(t)
+    index=index+1
+    local c=cases[index]
+    if not c then
+        Rule_RemoveMe()
+        Gym_Log("PROBE_DONE")
+        return
+    end
+    local at,foe=pos(c.x,c.z),pos(c.x+c.range,c.z)
+    c.a=spawn("__probe_a",types[c.unit],at,foe)
+    c.b=spawn("__probe_b",types[types[c.unit][3]=="soviet" and 2 or 1],foe,at)
+    c.zero=t+5
+    if c.mode~="audit" and c.length>=38 and c.unit>=3 then
+        local spot=c.unit==3 and {"conscript_squad_mp",nil,"soviet"} or {"grenadier_squad_mp",nil,"german"}
+        c.spot=spawn("__probe_spot",spot,pos(c.x,c.z+12),foe)
+    end
+    if c.mode=="safe" or c.mode=="audit" or c.mode=="stall" or c.mode=="hq" then
+        c.layer=Gym_NewTactics(true,true,short,Gym_Log,"_probe")
+        c.visible={[Squad_GetGameID(c.b.sq)]=c.b.sq}
+        c.own={[Squad_GetGameID(c.a.sq)]=c.a.sq}
+        if c.mode=="audit" then
+            c.inf=spawn("__probe_infantry",{"conscript_squad_mp",nil,"soviet"},pos(c.x,c.z+7),foe)
+            c.own[Squad_GetGameID(c.inf.sq)]=c.inf.sq
+        end
+    end
+    trial=c
+    Gym_Log(string.format("PROBE_CASE %d %s %s sid=%d threat=%d",index,c.a.def[2],c.mode,
+        Squad_GetGameID(c.a.sq),Squad_GetGameID(c.b.sq)))
+end
+local function step()
+    local now=World_GetGameTime()
+    if not trial then begin(now); return end
+    local c=trial
+    local dt=now-c.zero
+    if dt < -0.01 then return end
+    local a,b=c.a,c.b
+    if c.mode=="audit" then
+        if dt>=14 then
+            SGroup_DestroyAllSquads(c.inf.group)
+            SGroup_DestroyAllSquads(a.group)
+            SGroup_DestroyAllSquads(b.group)
+            trial=nil
+        elseif dt%1.5==0 then
+            c.layer.observe(a.p,c.own,c.visible)
+            if dt==1.5 then
+                Cmd_Attack(c.inf.group,b.group,false)
+                c.layer.issued({"ATK",Squad_GetGameID(c.inf.sq),Squad_GetGameID(b.sq)},c.own,c.visible)
+            elseif dt==4.5 then
+                Cmd_AttackMove(c.inf.group,pos(c.x+25,c.z),false)
+                c.layer.issued({"AMOVE",Squad_GetGameID(c.inf.sq)},c.own,c.visible)
+            elseif dt==9 then
+                local pts=EGroup_CreateIfNotFound("__probe_pts")
+                EGroup_Clear(pts); World_GetStrategyPoints(pts,true)
+                local pt=EGroup_GetSpawnedEntityAt(pts,1)
+                local goal=EGroup_CreateIfNotFound("__probe_goal")
+                EGroup_Clear(goal); EGroup_Add(goal,pt)
+                Command_SquadEntity(a.p,c.inf.group,SCMD_Capture,goal,false)
+                c.layer.issued({"CAP",Squad_GetGameID(c.inf.sq),Entity_GetGameID(pt)},c.own,c.visible)
+            end
+        end
+        return
+    end
+    local e,other=body(a),body(b)
+    local p,h,q=Entity_GetPosition(e),Entity_GetHeading(e),Entity_GetPosition(other)
+    SGroup_Clear(targets)
+    Squad_GetAttackTargets(a.sq,targets)
+    Gym_Log(string.format("REV|%d|%s|%s|%.3f|%d|%.4f|%.4f|%.5f|%.5f|%d|%d|%.4f|%.4f|%d|%d|%d|%d|%d|%d",
+        index,a.def[2],c.mode,dt,Entity_GetGameID(e),p.x,p.z,h.x,h.z,bit(Entity_IsMoving(e)),
+        bit(Squad_IsMoving(a.sq)),q.x,q.z,bit(Player_CanSeeEntity(a.p,other)),
+        bit(Entity_CanAttackNow(e,q)),bit(SGroup_ContainsSquad(targets,Squad_GetGameID(b.sq))),
+        bit(Entity_IsAttacking(e,0.25)),bit(Squad_HasSetupWeapon(a.sq)),Entity_GetGameID(other)))
+    if not c.sent then
+        c.sent=true
+        local goal=pos(p.x-c.length,p.z)
+        if c.mode=="hq" then
+            local eg=Player_GetEntities(a.p)
+            local home=nil
+            for i=1,EGroup_CountSpawned(eg) do
+                local building=EGroup_GetSpawnedEntityAt(eg,i)
+                if short(Entity_GetBlueprint(building))=="hq_mp" then home=Entity_GetPosition(building) end
+            end
+            if not home or not c.layer.reverse(a.p,a.sq,a.group,home.x,home.z,c.visible,home) then
+                error("HQ fixture rejected")
+            end
+        elseif c.mode=="safe" or c.mode=="stall" then
+            local s=Squad_GetPosition(a.sq)
+            if not c.layer.reverse(a.p,a.sq,a.group,s.x-20,s.z,c.visible,nil) then
+                error("safe reverse guard rejected fixture")
+            end
+        elseif c.mode=="move" then Cmd_Move(a.group,goal,false)
+        elseif c.mode=="reverse" then Command_SquadMovePos(a.p,a.group,goal,false,true)
+        else Command_SquadMovePosFacing(a.p,a.group,goal,q,false,true) end
+    elseif c.mode=="stall" and dt==0.125 then
+        Cmd_Stop(a.group)
+    elseif dt>=(c.length>=38 and 24 or 16) then
+        if c.spot then SGroup_DestroyAllSquads(c.spot.group) end
+        SGroup_DestroyAllSquads(a.group)
+        SGroup_DestroyAllSquads(b.group)
+        trial=nil
+    elseif c.layer and dt%1.5==0 then
+        c.layer.finish(c.own)
+    end
+end
+function ReverseProbeTick()
+    local ok,err=pcall(step)
+    if not ok then Rule_RemoveMe(); Gym_Log("PROBE_ERROR "..tostring(err)) end
+end
+function Gym_Init()
+    for i=1,World_GetPlayerCount() do
+        local p=World_GetPlayerAt(i)
+        AI_Enable(p,false)
+        if AI_IsEnabled(p)~=false then error("script requires AI off") end
+        players[PromoterCapability_NormalizeRace(Player_GetRaceName(p))]=p
+    end
+    if not players.german or not players.soviet then error("wrong roster") end
+    Gym_Log("PROBE_SCRIPT soviet,german AI=false,false")
+    targets=SGroup_CreateIfNotFound("__probe_targets")
+    for _,lane in ipairs({{120,-97,10,15},{120,-97,18,15},{140,-72,10,15},
+                          {140,-72,38,8}}) do
+        for unit=1,4 do
+            for _,mode in ipairs({"move","reverse","facing"}) do
+                if unit>2 or mode~="facing" then
+                    table.insert(cases,{unit=unit,mode=mode,x=lane[1],z=lane[2],length=lane[3],range=lane[4]})
+                end
+            end
+        end
+    end
+    for unit=1,2 do
+        for _,mode in ipairs({"move","reverse"}) do
+            table.insert(cases,{unit=unit,mode=mode,x=140,z=-72,length=55,range=8})
+        end
+    end
+    for unit=1,4 do
+        table.insert(cases,{unit=unit,mode="safe",x=120,z=-97,length=20,range=15})
+    end
+    table.insert(cases,{unit=1,mode="audit",x=120,z=-97,range=15})
+    table.insert(cases,{unit=1,mode="stall",x=120,z=-97,length=20,range=15})
+    table.insert(cases,{unit=1,mode="hq",x=130,z=-104,length=27,range=-15})
+    Rule_AddInterval(ReverseProbeTick,0.125,1000)
+end

@@ -1,0 +1,78 @@
+-- Explicit one-shot requests. Success here means dispatch only.
+local function Fieldcraft_New(player,side,allowNativeDemo)
+    local calibration=false
+    local specs={
+        bag={"soviet","conscript_squad_mp","sand_bag_soviet__construction__mp",0,"point"},
+        mine={"soviet","combat_engineer_squad_mp","soviet_mine_mp",30,"point"},
+        demo={"soviet","combat_engineer_squad_mp","engineer_demo_mp",65,"skill"},
+        fence={"german","pioneer_squad_mp","german_sandbag_fence__construction__",0,"fence"},
+        teller={"german","pioneer_squad_mp","teller_mine_mp",50,"point"},
+        field={"german","pioneer_squad_mp","mine_field_mp",15,"field"}
+    }
+    local sg=SGroup_CreateIfNotFound("__field_builder_"..Player_GetID(player))
+    local submitted={}
+    local function check(sq,kind,a,b,reserve)
+        if not calibration and (kind=="mine" or kind=="teller" or kind=="field") then
+            return false,"unverified_cost"
+        end
+        local s=specs[kind]
+        if not s or s[1]~=side or PromoterCapability_NormalizeRace(Player_GetRaceName(player))~=side then
+            return false,"faction"
+        end
+        if not sq or World_OwnsSquad(sq) or Player_GetID(Squad_GetPlayerOwner(sq))~=Player_GetID(player)
+           or Squad_Count(sq)<1 or BP_GetName(Squad_GetBlueprint(sq))~=s[2] then return false,"builder" end
+        if (submitted[Squad_GetGameID(sq)] or -1)>World_GetGameTime() then return false,"pending" end
+        if Player_GetResource(player,RT_Munition)<s[4]+math.max(0,reserve or 0) then return false,"ammo" end
+        if not a or not b or not Player_CanSeePosition(player,a) then return false,"site" end
+        if Squad_IsPinned(sq) or Squad_IsRetreating(sq) or Squad_IsInHoldSquad(sq) or Squad_IsInHoldEntity(sq)
+          or Squad_IsUnderAttack(sq,3) then return false,"unsafe" end
+        local active,state=pcall(Squad_GetActiveCommand,sq)
+        if not active or state~=SQUADSTATEID_Idle or Squad_IsMoving(sq)
+          or Squad_IsUpgradingAny(sq) or Squad_IsReinforcing(sq) then return false,"busy" end
+        -- The native ability creates a new entity without a construction-ID transition.
+        if kind=="demo" and allowNativeDemo~=true then return false,"native_ability_only" end
+        local here=Squad_GetPosition(sq)
+        local dist2=(a.x-here.x)^2+(a.z-here.z)^2
+        if not calibration and dist2>((kind=="demo") and 16 or 100) then return false,"range" end
+        if kind=="bag" and Player_HasUpgrade(player,BP_GetUpgradeBlueprint("evasive_tactics_is_on")) then
+            return false,"locked"
+        end
+        if kind=="mine" and Player_HasUpgrade(player,BP_GetUpgradeBlueprint("sp_mine_upgrade")) then
+            return false,"locked"
+        end
+        SGroup_Clear(sg)
+        SGroup_Add(sg,sq)
+        if s[5]=="skill" then
+            local ab=BP_GetAbilityBlueprint(s[3])
+            if not ab or not Squad_CanCastAbilityOnPosition(sq,ab,a) then return false,"skill" end
+            return true,ab
+        end
+        local eb=BP_GetEntityBlueprint(s[3])
+        if not eb then return false,"blueprint" end
+        local dx,dz=b.x-a.x,b.z-a.z
+        local len=math.sqrt(dx*dx+dz*dz)
+        if (len<0.1 and not (calibration and kind=="field")) or len>(calibration and 32 or 10)
+           or (s[5]=="fence" and math.abs(len-8)>0.01) then return false,"extent" end
+        local n=(s[5]=="point") and 0 or math.ceil(len/2)
+        for j=0,n do
+            local p=(j==0) and a or World_Pos(a.x+dx*j/n,0,a.z+dz*j/n)
+            local f=World_Pos(p.x+dx,0,p.z+dz+(len==0 and 8 or 0))
+            if not Player_CanSeePosition(player,p) or not Player_CanConstructOnPosition(player,sg,eb,p,f) then
+                return false,"site"
+            end
+        end
+        return true,eb
+    end
+    local function submit(sq,kind,a,b,reserve)
+        local ok,bp=check(sq,kind,a,b,reserve)
+        if not ok then return false,bp end
+        local mode=specs[kind][5]
+        if mode=="skill" then Command_SquadPosAbility(player,sg,a,bp,false,false)
+        elseif mode=="fence" then Command_PlayerSquadConstructFence(player,sg,bp,a,b,false)
+        elseif mode=="field" then Command_PlayerSquadConstructField(player,sg,bp,a,b,false)
+        else Command_PlayerSquadConstructBuilding(player,sg,bp,a,b,false) end
+        submitted[Squad_GetGameID(sq)]=World_GetGameTime()+3
+        return true,"submitted"
+    end
+    return {check=check,submit=submit}
+end

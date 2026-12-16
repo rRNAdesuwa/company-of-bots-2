@@ -135,7 +135,7 @@ def verify_expert_log(directory, records, side, gen, explore):
             raise ValueError(f"unverified expert episode {ep['ep']}: {log}")
 
 
-def collect(args, trainer, directory, jobs, pool, active, stop, rotation=0):
+def collect(args, trainer, directory, jobs, pool, active, stop, rotation=0, tactical=None):
     maps = [x.strip() for x in args.maps.split(",") if x.strip()]
     quota = args.eval_eps_per_worker if args.freeze else args.batch_eps // args.workers
     traj = directory / "trajs"
@@ -148,15 +148,17 @@ def collect(args, trainer, directory, jobs, pool, active, stop, rotation=0):
             mid = (k + rotation) % len(maps)
             paired = expert is None
             learner = 0 if paired else expert
-            expected[wid] = [generation(path,j) for j,path in enumerate(paths)]
+            bases = paths if tactical is None else tactical.bases
+            extra = {} if tactical is None else {"tactical":tactical.flags(paths,wid)}
+            expected[wid] = [generation(path,j) if path else None for j,path in enumerate(bases)]
             if trainer._STOP or stop.exists():
                 raise InterruptedError("selfplay stopped")
             procs[wid] = trainer.spawn_worker(
-                wid, args.worker_tag, SIDES[learner], 3, maps[mid], mid, paths[learner],
+                wid, args.worker_tag, SIDES[learner], 3, maps[mid], mid, bases[learner],
                 traj if paired else traj/SIDES[learner], directory, stop,
-                quota, args.tickets, args.burst, int(not args.freeze), args.temp_mac, args.temp_mic,
+                quota, args.tickets, args.burst, int(not args.freeze and tactical is None), args.temp_mac, args.temp_mic,
                 args.temp_pt, args.temp_gate, directory/f"worker_{wid}.json",
-                german_1v1=expert == 1, selfplay_german=paths[1] if paired else None)
+                german_1v1=expert == 1, selfplay_german=bases[1] if paired else None, **extra)
             if k+1 < args.workers:
                 time.sleep(args.stagger_s)
         while any(p.poll() is None for p in procs.values()):
@@ -183,7 +185,9 @@ def collect(args, trainer, directory, jobs, pool, active, stop, rotation=0):
                 or any(r["worker"] != wid or r["map"] != maps[mid] for r in records)):
             raise RuntimeError(f"incomplete episodes w{wid}")
         if expert is not None:
-            verify_expert_log(directory, records, expert, expected[wid][expert], True)
+            verify_expert_log(directory, records, expert, expected[wid][expert], tactical is None)
+        if tactical is not None:
+            tactical.verify(directory, records, expert)
         for rec in records:
             pattern = f"traj_w{wid:02d}_p{rec['pid']}_e{rec['ep']:04d}_*.traj"
             meta = dict(map=maps[mid], pid=rec["pid"], match_s=rec["match_s"])
@@ -194,8 +198,10 @@ def collect(args, trainer, directory, jobs, pool, active, stop, rotation=0):
                 if ((row["map_idx"], row["worker"], row["ep"]) != (mid, wid, rec["ep"])
                         or (row["sign"] == 1) != rec["won"]):
                     raise ValueError(f"mismatched expert V4: {file}")
-                row["train"] = expert in active
-                if not row["train"]:
+                row["train"] = expert in active and not args.freeze
+                if tactical is not None:
+                    tactical.consume(file,paths[expert],expert,row,rec)
+                elif not row["train"]:
                     file.unlink()
                 experts.append(dict(meta, **{name: row}))
                 continue
@@ -210,16 +216,23 @@ def collect(args, trainer, directory, jobs, pool, active, stop, rotation=0):
                 snap["score"][frozen][1] += 1
             for side, file in enumerate(files):
                 pair[side]["train"] = side in active and side != frozen and not args.freeze
-                if not pair[side]["train"]:
+                if tactical is not None:
+                    tactical.consume(file,paths[side],side,pair[side],rec)
+                elif not pair[side]["train"]:
                     file.unlink()
             games.append(dict(meta, frozen_side=frozen, soviet=pair[0], german=pair[1]))
-    summary = {name:stats(side,[g[name] for g in games]) for side,name in enumerate(SIDES)}
-    (directory/"pairs.json").write_text(json.dumps(dict(episodes=games, stats=summary, rc3=0), indent=2))
+    if games:
+        summary = {name:stats(side,[g[name] for g in games]) for side,name in enumerate(SIDES)}
+        (directory/"pairs.json").write_text(json.dumps(dict(episodes=games, stats=summary, rc3=0), indent=2))
     if experts:
         summary = {name:stats(side,[g[name] for g in experts if name in g], "EXPERT")
-                   for side,name in enumerate(SIDES)}
+                   for side,name in enumerate(SIDES) if any(name in g for g in experts)}
         (directory/"experts.json").write_text(json.dumps(dict(episodes=experts, stats=summary, rc3=0), indent=2))
     batch = games + experts
+    if tactical is not None:
+        if any(p.is_file() for p in traj.rglob("*")):
+            raise RuntimeError("unmatched tactical trajectory")
+        return batch
     for name in SIDES:
         if len(list((traj/name).glob("*.traj*"))) != len(training_rows(batch, name)):
             raise RuntimeError("unmatched trajectory")
@@ -231,6 +244,9 @@ def training_rows(games, name):
 
 
 def run(args, trainer):
+    if getattr(args,"tactical_branch",False):
+        import tactical_branch
+        return tactical_branch.run(args,trainer)
     out = args.out_dir.resolve()
     if out.exists() and any(out.iterdir()):
         raise ValueError("selfplay requires a new or empty output directory")

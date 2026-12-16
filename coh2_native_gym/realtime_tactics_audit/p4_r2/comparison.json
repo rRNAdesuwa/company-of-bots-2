@@ -1,0 +1,303 @@
+{
+  "R1_train_B1": {
+    "soviet": {
+      "cand": [
+        16,
+        146,
+        69
+      ],
+      "pick": [
+        4,
+        28,
+        6
+      ],
+      "effective": [
+        3,
+        24,
+        4
+      ],
+      "decisions": 231,
+      "cover": 69,
+      "pct": 29.87,
+      "cover_one_tick": 37,
+      "cover_lt15": 41,
+      "cover_gap_n": 50,
+      "min_gap": 1.5,
+      "min_sent_gap": 355.5,
+      "sent_gap_n": 2,
+      "earliest": 76.375,
+      "cap": 12,
+      "max_per_seat": 33
+    },
+    "german": {
+      "cand": [
+        10,
+        18,
+        104
+      ],
+      "pick": [
+        3,
+        5,
+        24
+      ],
+      "effective": [
+        3,
+        5,
+        12
+      ],
+      "decisions": 132,
+      "cover": 104,
+      "pct": 78.79,
+      "cover_one_tick": 16,
+      "cover_lt15": 16,
+      "cover_gap_n": 85,
+      "min_gap": 1.5,
+      "min_sent_gap": 99.0,
+      "sent_gap_n": 16,
+      "earliest": 62.875,
+      "cap": 82,
+      "max_per_seat": 30
+    },
+    "overall": {
+      "cand": [
+        26,
+        164,
+        173
+      ],
+      "pick": [
+        7,
+        33,
+        30
+      ],
+      "effective": [
+        6,
+        29,
+        16
+      ],
+      "decisions": 363,
+      "cover": 173,
+      "pct": 47.66,
+      "cover_one_tick": 53,
+      "cover_lt15": 57,
+      "cover_gap_n": 135,
+      "min_gap": 1.5,
+      "min_sent_gap": 99.0,
+      "sent_gap_n": 18,
+      "earliest": 62.875,
+      "cap": 94,
+      "max_per_seat": 33
+    }
+  },
+  "R1_train_B19": {
+    "soviet": {
+      "cand": [
+        21,
+        183,
+        608
+      ],
+      "pick": [
+        0,
+        4,
+        2
+      ],
+      "effective": [
+        0,
+        3,
+        2
+      ],
+      "decisions": 812,
+      "cover": 608,
+      "pct": 74.88,
+      "cover_one_tick": 544,
+      "cover_lt15": 566,
+      "cover_gap_n": 585,
+      "min_gap": 1.5,
+      "min_sent_gap": null,
+      "sent_gap_n": 0,
+      "earliest": 76.375,
+      "cap": 10,
+      "max_per_seat": 378
+    },
+    "german": {
+      "cand": [
+        21,
+        36,
+        91
+      ],
+      "pick": [
+        0,
+        0,
+        15
+      ],
+      "effective": [
+        0,
+        0,
+        9
+      ],
+      "decisions": 148,
+      "cover": 91,
+      "pct": 61.49,
+      "cover_one_tick": 4,
+      "cover_lt15": 4,
+      "cover_gap_n": 77,
+      "min_gap": 1.5,
+      "min_sent_gap": 96.0,
+      "sent_gap_n": 14,
+      "earliest": 61.375,
+      "cap": 80,
+      "max_per_seat": 22
+    },
+    "overall": {
+      "cand": [
+        42,
+        219,
+        699
+      ],
+      "pick": [
+        0,
+        4,
+        17
+      ],
+      "effective": [
+        0,
+        3,
+        11
+      ],
+      "decisions": 960,
+      "cover": 699,
+      "pct": 72.81,
+      "cover_one_tick": 548,
+      "cover_lt15": 570,
+      "cover_gap_n": 662,
+      "min_gap": 1.5,
+      "min_sent_gap": 96.0,
+      "sent_gap_n": 14,
+      "earliest": 61.375,
+      "cap": 90,
+      "max_per_seat": 378
+    }
+  },
+  "R2_train_B1": {
+    "overall": {
+      "cand": [
+        51,
+        192,
+        38
+      ],
+      "pick": [
+        9,
+        37,
+        3
+      ],
+      "effective": [
+        8,
+        37,
+        2
+      ],
+      "decisions": 281,
+      "cover": 38,
+      "pct": 13.52,
+      "cover_one_tick": 0,
+      "cover_lt15": 0,
+      "cover_gap_n": 12,
+      "min_gap": 15.0,
+      "min_sent_gap": 1426.5,
+      "sent_gap_n": 1,
+      "earliest": 181.375,
+      "cap": 0,
+      "max_per_seat": 8
+    },
+    "soviet": {
+      "cand": [
+        29,
+        156,
+        25
+      ],
+      "pick": [
+        6,
+        30,
+        1
+      ],
+      "effective": [
+        5,
+        30,
+        0
+      ],
+      "decisions": 210,
+      "cover": 25,
+      "pct": 11.9,
+      "cover_one_tick": 0,
+      "cover_lt15": 0,
+      "cover_gap_n": 9,
+      "min_gap": 15.0,
+      "min_sent_gap": null,
+      "sent_gap_n": 0,
+      "earliest": 181.375,
+      "cap": 0,
+      "max_per_seat": 8,
+      "weighted_family_mass": [
+        0.2322838180187067,
+        0.5767942151046603,
+        0.190921966876633
+      ],
+      "statuses": [
+        173,
+        0,
+        35,
+        0,
+        0,
+        2
+      ],
+      "max_abs_logp_probability_error": 3.758494891981101e-07
+    },
+    "german": {
+      "cand": [
+        22,
+        36,
+        13
+      ],
+      "pick": [
+        3,
+        7,
+        2
+      ],
+      "effective": [
+        3,
+        7,
+        2
+      ],
+      "decisions": 71,
+      "cover": 13,
+      "pct": 18.31,
+      "cover_one_tick": 0,
+      "cover_lt15": 0,
+      "cover_gap_n": 3,
+      "min_gap": 16.5,
+      "min_sent_gap": 1426.5,
+      "sent_gap_n": 1,
+      "earliest": 770.875,
+      "cap": 0,
+      "max_per_seat": 5,
+      "weighted_family_mass": [
+        0.33201058201058203,
+        0.4748677248677249,
+        0.19312169312169314
+      ],
+      "statuses": [
+        59,
+        0,
+        12,
+        0,
+        0,
+        0
+      ],
+      "max_abs_logp_probability_error": 3.758494891981101e-07
+    }
+  },
+  "sampler": {
+    "seed": 42,
+    "logp_checked": 281,
+    "splitmix64_matches": 281,
+    "alt_probability": 0.20860852732604496
+  }
+}

@@ -1,0 +1,59 @@
+JST 2026-12-16 20:40:22 +09:00
+Frozen assets 24/24 byte hashes unchanged, phase2+phase3 exact file set 21/21
+Before/after command, hidden+RNG and trajectory hashes identical on paired real frames
+PARITY german 1595 real_commands 16 frames 16 commands/state/trajectory [(122, 'fc578b95a8f10523fcd2220f9469adf2eec0cfb2c1166b7ac4d97f335a280cb4'), (10104, '0f95f659ce9f6a5b4a090d5660dfc579d8fccd5d7778cdedf405618347247299'), (16560, '66c9c1697d8614c95316e11cc97aa2ac641298450b7dafe6cc8e4a414b90de68')]
+PARITY soviet 1587 real_commands 16 frames 16 commands/state/trajectory [(76, '4346d09316af945c5517041420b52eb2c5549876765d9657fb987fbe1f9f9974'), (9728, '7e55c9400e47f859af61d091356ec142960595d9a983e6abe9bd0e057c6ed7cf'), (12560, 'f946c2a0dc33d329726981d96f6c51307ab55788919c5244a56913758a39de2c')]
+SCAR_OFF soviet 149169 8f7b59eaca175dd4322ae9e901a27924f9f7e8bd0764fdfab2a20b4bfe23320f
+SCAR_OFF german 149169 0684836e9d2a409d621c9b5a27699ce5a828ecbb4ab161272cb7490b61299f0a
+native 100 passed, 37 subtests passed in 49.12s
+config 8 passed in 0.07s
+multimodal 35 passed in 24.38s
+Tactical DLL D89968CEE12AE9BFA088E94A196144E608D5CF525973CA0F7A436FE417F366B9
+crossing tactical event lines matched 121
+soviet 2 82 {'masks': [6, 65, 11], 'choices': [56, 3, 19, 4], 'effects': [0, 3, 15, 3], 'statuses': [56, 0, 21, 0, 0, 5]}
+german 2 46 {'masks': [3, 22, 21], 'choices': [28, 1, 8, 9], 'effects': [0, 1, 6, 9], 'statuses': [28, 0, 16, 0, 0, 2]}
+selfplay 4 46 {'masks': [5, 6, 35], 'choices': [33, 2, 1, 10], 'effects': [0, 2, 1, 7], 'statuses': [33, 0, 10, 0, 1, 2]}
+mixed 12 273 {'masks': [20, 108, 145], 'choices': [215, 1, 23, 34], 'effects': [0, 1, 20, 23], 'statuses': [215, 0, 44, 0, 1, 13]}
+funds 2 44 {'masks': [10, 11, 23], 'choices': [32, 0, 3, 9], 'effects': [0, 0, 2, 8], 'statuses': [32, 0, 10, 0, 0, 2]}
+warm 2 78 {'masks': [7, 8, 63], 'choices': [78, 0, 0, 0], 'effects': [0, 0, 0, 0], 'statuses': [78, 0, 0, 0, 0, 0]}
+training 20 447 {'masks': [34, 201, 212], 'choices': [332, 7, 51, 57], 'effects': [0, 7, 42, 42], 'statuses': [332, 0, 91, 0, 2, 22]}
+clean construction windows Counter({('fence', 'true'): 34, ('bag', 'true'): 12, ('fence', 'false'): 9, ('bag', 'false'): 2})
+Coh2Battle.exe = 0
+RelicCoH2.exe = 0
+P4 *.rec = 0
+P4 *.traj* = 0
+P4 *.ttraj* = 0
+coh2_native_gym *.traj* and *.ttraj* = 0
+coh2_native_gym historical .rec (present before P4) = 8
+E:\work\Programming\Promoter_Game_training\coh2_native_gym\.gym_pool_8imc97i3\stage_31784\user\playback\temp.rec
+E:\work\Programming\Promoter_Game_training\coh2_native_gym\.gym_pool_uo1cdqtq\stage_45360\user\playback\temp.rec
+E:\work\Programming\Promoter_Game_training\coh2_native_gym\realtime_tactics_audit\evidence\20261216_160910_german_interrupted_VP500-500.rec
+E:\work\Programming\Promoter_Game_training\coh2_native_gym\realtime_tactics_audit\phase2_evidence\control\20261216_172450_soviet_interrupted_VP500-500.rec
+E:\work\Programming\Promoter_Game_training\coh2_native_gym\realtime_tactics_audit\phase2_evidence\demo\20261216_170308_german_interrupted_VP500-500.rec
+E:\work\Programming\Promoter_Game_training\coh2_native_gym\realtime_tactics_audit\phase2_evidence\demo\20261216_170422_soviet_interrupted_VP500-500.rec
+E:\work\Programming\Promoter_Game_training\coh2_native_gym\realtime_tactics_audit\phase2_evidence\grouped\20261216_173115_german_interrupted_VP500-500.rec
+E:\work\Programming\Promoter_Game_training\coh2_native_gym\realtime_tactics_audit\smoke\20261216_162415_german_interrupted_VP500-500.rec
+4074C064684D4BBCAD4FC2603CAE350CDECFC92CB92D54810FEA25EF4C91F76D E:\work\Programming\Promoter_Game_training\coh2_native_gym\checkpoints_sov_d3_unsat_20261215_120759\best_soviet_lnn_moe.bin
+2899617FE87DD072378A8686488DB18BAA1FA94089D5493D8BD259E5445B00E5 E:\work\Programming\Promoter_Game_training\coh2_native_gym\checkpoints_ost_d3_duel_r5_20261216_021816_400\ostheer_lnn_moe.bin
+A0D3F5B217B48E38474D1D8E0EE97AA7CC18D904A7A5162C51E496162DD70A4B E:\work\Programming\Promoter_Game_training\coh2_native_gym\hook\build\bin\Release\coh2_fastsim_bridge.dll
+ADCBCF81A7BFD5FCF0CCA837119A0B8EFAF1598394783852B5C218D733A2E7BD E:\work\Programming\Promoter_Game_training\coh2_multimodal_jepa\verified\phase2\calibration.json
+FD37D880B6F44812F033E90E870184688995C545CBD1F9A96FA339E00CB11287 E:\work\Programming\Promoter_Game_training\coh2_multimodal_jepa\verified\phase2\first_pass.json
+1D033EBEEC342ADBA420223C4A2E3A07432AB0F31ACD3B46A3C51C3F60488E58 E:\work\Programming\Promoter_Game_training\coh2_multimodal_jepa\verified\phase2\inference.pt
+96C10D62AE3AD9A7F5986EB91F8E2D8F547A6555C757DC5556059DCE8EC7B8A5 E:\work\Programming\Promoter_Game_training\coh2_multimodal_jepa\verified\phase2\isolation.json
+DEA4A4BD9689BDCDE4124C47CE957523F18EFF09521B0871DF526CF2D90AF8FB E:\work\Programming\Promoter_Game_training\coh2_multimodal_jepa\verified\phase2\metrics.json
+1FBF7A6646A8D68BEC9F2C7A72F8958ED3EFE592569FC542872A3B5EB86B515E E:\work\Programming\Promoter_Game_training\coh2_multimodal_jepa\verified\phase2\pytest.log
+E1D09423BA9125479760C768391351E87FA39ADE967BF1A0ACC66C0846CC3737 E:\work\Programming\Promoter_Game_training\coh2_multimodal_jepa\verified\phase2\replay.zip
+1863C6235D0AE30368016FE7E1F0D2BBF437C218B2B96129177D8A989746AA49 E:\work\Programming\Promoter_Game_training\coh2_multimodal_jepa\verified\phase2\unified.mja
+9FE1EA8DF59E652D80CD51ECCC22D41D52D8FD5D50D5E6E9711FB09BFA14825A E:\work\Programming\Promoter_Game_training\coh2_multimodal_jepa\verified\phase3\after.json
+FB93F09134D644A310DF428E54FF0FCCDC037E051C17F46A3EDB7DE9833329F3 E:\work\Programming\Promoter_Game_training\coh2_multimodal_jepa\verified\phase3\before.json
+8E6B86E4BEC3E80DE9E4E2247EAC921BE98B13182D870F10B02B92206BE4790E E:\work\Programming\Promoter_Game_training\coh2_multimodal_jepa\verified\phase3\duplex_trace_demo.json
+F77EF247EAC3C06A1E87B639C92AF26B4AB482F092DBAC5904AE290A69C2E0D5 E:\work\Programming\Promoter_Game_training\coh2_multimodal_jepa\verified\phase3\fit_42.json
+140BD1D2E1535FBD828DCB9825982337323E5A5B1FBBC2B11468FD9048F399FC E:\work\Programming\Promoter_Game_training\coh2_multimodal_jepa\verified\phase3\fit_73.json
+B6192CCE30B680C889598DD1007F297F1F5894C04ACAD2B0B1BB60D83F55A7DB E:\work\Programming\Promoter_Game_training\coh2_multimodal_jepa\verified\phase3\inference.pt
+722D144E3CAF3048303A177482206F685234647C711C04C6EE4B3C0BBB636E6A E:\work\Programming\Promoter_Game_training\coh2_multimodal_jepa\verified\phase3\inference_73.pt
+104CE0941AAF862075B0C848F7320BB0EA42A6E906ECE6574A4D960D3CF17B76 E:\work\Programming\Promoter_Game_training\coh2_multimodal_jepa\verified\phase3\metrics.json
+2D3C512F55B548D52BBF721D56B010DA6D646BDD37D49C8190F78175CD9A5126 E:\work\Programming\Promoter_Game_training\coh2_multimodal_jepa\verified\phase3\pytest.log
+6C893F285025BD467B51557FC10420DCD8DFAB59773D3DB8E312F14E19D7406B E:\work\Programming\Promoter_Game_training\coh2_multimodal_jepa\verified\phase3\report.md
+DD9FEB6A6EDA0D5B2E1D38C27FE71F97171868464B6F7CE0623EB918994EFA31 E:\work\Programming\Promoter_Game_training\coh2_multimodal_jepa\verified\phase3\SHA256SUMS
+BD9129E79516C52D3C51E13DF34A9EF4EFBE6FF31C109B7E70AC39BB5496BA99 E:\work\Programming\Promoter_Game_training\coh2_multimodal_jepa\verified\phase3\unified_duplex.mja
+AB2BF9AFC9790C24D214444277C6DCDD8B7EAD412456F2B7C7A87525EA24377F E:\work\Programming\Promoter_Game_training\coh2_multimodal_jepa\verified\phase3\unified_duplex_73.mja

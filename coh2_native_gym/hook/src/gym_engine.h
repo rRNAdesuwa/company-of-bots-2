@@ -183,6 +183,9 @@ inline float Dist2D(float x1, float z1, float x2, float z2) {
 #include "gym_home.h"
 #include "gym_expert.h"
 #include "gym_ostheer.h"
+#ifdef COH2_GYM_TACTICAL
+#include "gym_tactical.h"
+#endif
 
 inline void LoadConfigFromEnv() {
     char buf[4096]{};
@@ -289,6 +292,13 @@ inline bool ResetEpisode(bool pair = false) {
     g_epRewardSum = 0.0f;
     g_holdReturn = 0.0f;
     ++g_episodeCounter;
+#ifdef COH2_GYM_TACTICAL
+    if (!tactical.begin(pair)) {
+        if (g_log) g_log("FATAL_TACTICAL_LOAD");
+        g_epActive=false;
+        return false;
+    }
+#endif
     if (g_trace) { std::fclose(g_trace); g_trace = nullptr; }
     char dir[2048]{};
     const DWORD len = GetEnvironmentVariableA("COH2_GYM_TRACE_DIR", dir, sizeof(dir));
@@ -522,6 +532,9 @@ inline std::string RunGymStep(const char* obsText) {
         }
     }
     float dVp = (o.own_vp - o.opp_vp) - (g_prevOwnVp - g_prevOppVp);
+#ifdef COH2_GYM_TACTICAL
+    tactical.frame(o.own_vp-o.opp_vp, vpOwn-vpEn, dt);
+#endif
     float economicBonus = 0.0f;
     for (int i = 0; i < 3; ++i) {
         if (o.fuel_rate >= 10.0f + 7.0f * i && !(g_fuelMilestones & (1 << i))) {
@@ -2139,6 +2152,12 @@ inline bool FinishEpisode(int winnerTeam, int ownTeam, float ownVp, float oppVp,
 
     if (g_trajDir[0] == '\0') return false;
     CreateDirectoryA(g_trajDir, nullptr);
+#ifdef COH2_GYM_TACTICAL
+    if (!tactical.commit(winSign,ownVp,oppVp,gameSec)) {
+        if (g_log) g_log("FATAL_TACTICAL_COMMIT");
+        return false;
+    }
+#endif
 
     GymTrajHeader hdr{};
     hdr.magic      = GYM_TRAJ_MAGIC;

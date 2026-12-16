@@ -1,0 +1,111 @@
+2026-12-17T01:55:18+09:00
+24/24 SHA-256 matched p4/before.sha256 before and after. No mtime changes.
+verified/phase2 + verified/phase3 exact file set (21). Independent P4 bridge unchanged.
+Frozen assets and P4 bridge (SHA-256, mtime ns, relative path)
+4074c064684d4bbcad4fc2603cae350cdecfc92cb92d54810fea25ef4c91f76d 1797305681000022700 coh2_native_gym\checkpoints_sov_d3_unsat_20261215_120759\best_soviet_lnn_moe.bin
+2899617fe87dd072378a8686488db18baa1fa94089d5493d8bd259e5445b00e5 1797359733283358900 coh2_native_gym\checkpoints_ost_d3_duel_r5_20261216_021816_400\ostheer_lnn_moe.bin
+a0d3f5b217b48e38474d1d8e0ee97aa7cc18d904a7a5162c51e496162dd70a4b 1797372960273707400 coh2_native_gym\hook\build\bin\Release\coh2_fastsim_bridge.dll
+adcbcf81a7bfd5fcf0cca837119a0b8efaf1598394783852b5c218d733a2e7bd 1797267951821657000 coh2_multimodal_jepa\verified\phase2\calibration.json
+fd37d880b6f44812f033e90e870184688995c545cbd1f9a96fa339e00cb11287 1797266860412130200 coh2_multimodal_jepa\verified\phase2\first_pass.json
+1d033ebeec342adba420223c4a2e3a07432ab0f31acd3b46a3c51c3f60488e58 1797267951821657000 coh2_multimodal_jepa\verified\phase2\inference.pt
+96c10d62ae3ad9a7f5986eb91f8e2d8f547a6555c757dc5556059dce8ec7b8a5 1797267775119978800 coh2_multimodal_jepa\verified\phase2\isolation.json
+dea4a4bd9689bdcde4124c47ce957523f18eff09521b0871df526cf2d90af8fb 1797267951871862800 coh2_multimodal_jepa\verified\phase2\metrics.json
+1fbf7a6646a8d68bec9f2c7a72f8958ed3efe592569fc542872a3b5eb86b515e 1797267912359947700 coh2_multimodal_jepa\verified\phase2\pytest.log
+e1d09423ba9125479760c768391351e87fa39ade967bf1a0acc66c0846cc3737 1797267585380989200 coh2_multimodal_jepa\verified\phase2\replay.zip
+1863c6235d0ae30368016fe7e1f0d2bbf437c218b2b96129177d8a989746aa49 1797267951823222600 coh2_multimodal_jepa\verified\phase2\unified.mja
+9fe1ea8df59e652d80cd51eccc22d41d52d8fd5d50d5e6e9711fb09bfa14825a 1797357868226452000 coh2_multimodal_jepa\verified\phase3\after.json
+fb93f09134d644a310df428e54ff0fccdc037e051c17f46a3edb7de9833329f3 1797355809105591000 coh2_multimodal_jepa\verified\phase3\before.json
+8e6b86e4bec3e80de9e4e2247eac921be98b13182d870f10b02b92206be4790e 1797357768073835000 coh2_multimodal_jepa\verified\phase3\duplex_trace_demo.json
+f77ef247eac3c06a1e87b639c92af26b4ab482f092dbac5904ae290a69c2e0d5 1797357638794123100 coh2_multimodal_jepa\verified\phase3\fit_42.json
+140bd1d2e1535fbd828dcb9825982337323e5a5b1fbbc2b11468fd9048f399fc 1797357729437185500 coh2_multimodal_jepa\verified\phase3\fit_73.json
+b6192cce30b680c889598dd1007f297f1f5894c04acad2b0b1bb60d83f55a7db 1797357638783051900 coh2_multimodal_jepa\verified\phase3\inference.pt
+722d144e3caf3048303a177482206f685234647c711c04c6ee4b3c0bbb636e6a 1797357729426436500 coh2_multimodal_jepa\verified\phase3\inference_73.pt
+104ce0941aaf862075b0c848f7320bb0ea42a6e906ece6574a4d960d3cf17b76 1797357800974883200 coh2_multimodal_jepa\verified\phase3\metrics.json
+2d3c512f55b548d52bbf721d56b010da6d646bdd37d49c8190f78175cd9a5126 1797357858340001800 coh2_multimodal_jepa\verified\phase3\pytest.log
+6c893f285025bd467b51557fc10420dcd8dfab59773d3db8e312f14e19d7406b 1797357870614057900 coh2_multimodal_jepa\verified\phase3\report.md
+dd9feb6a6eda0d5b2e1d38c27fe71f97171868464b6f7ce0623eb918994efa31 1797357911112626400 coh2_multimodal_jepa\verified\phase3\SHA256SUMS
+bd9129e79516c52d3c51e13df34a9ef4efbe6ff31c109b7e70ac39bb5496ba99 1797357743431692300 coh2_multimodal_jepa\verified\phase3\unified_duplex.mja
+ab2bf9afc9790c24d214444277c6dcdd8b7ead412456f2b7c7a87525ea24377f 1797357777177851000 coh2_multimodal_jepa\verified\phase3\unified_duplex_73.mja
+d89968cee12ae9bfa088e94a196144e608d5cf525973ca0f7a436fe417f366b9 1797419531351976800 coh2_native_gym\hook\build\tactical\bin\Release\coh2_fastsim_bridge.dll
+PARITY german 1595 real_commands 16 frames 16 commands/state/trajectory [(122, 'fc578b95a8f10523fcd2220f9469adf2eec0cfb2c1166b7ac4d97f335a280cb4'), (10104, '0f95f659ce9f6a5b4a090d5660dfc579d8fccd5d7778cdedf405618347247299'), (16560, '66c9c1697d8614c95316e11cc97aa2ac641298450b7dafe6cc8e4a414b90de68')]
+PARITY soviet 1587 real_commands 16 frames 16 commands/state/trajectory [(76, '4346d09316af945c5517041420b52eb2c5549876765d9657fb987fbe1f9f9974'), (9728, '7e55c9400e47f859af61d091356ec142960595d9a983e6abe9bd0e057c6ed7cf'), (12560, 'f946c2a0dc33d329726981d96f6c51307ab55788919c5244a56913758a39de2c')]
+SCAR_OFF soviet 149169 8f7b59eaca175dd4322ae9e901a27924f9f7e8bd0764fdfab2a20b4bfe23320f
+SCAR_OFF german 149169 0684836e9d2a409d621c9b5a27699ce5a828ecbb4ab161272cb7490b61299f0a
+R3_SYNTHETIC keep_lost True first_cross 4 final [2.500775460153818, 2.5945612974464893, 2.522812131792307]
+R3_SYNTHETIC keep_lost False first_cross None final [-4.072686295956373, -3.9663489796221256, -4.035866256803274]
+native 125 passed, 47 subtests passed in 42.06s
+config 8 passed in 0.08s
+multimodal 35 passed in 26.69s
+Official commands parsed offline under mocks (24/6 and 32/8, four eval groups each), no league launch.
+Mock PowerShell aggregates on R2: soviet 33.875 / 6.25 pp, german 91.0625 / 18.75 pp.
+soviet B 7 -45.1875 6.9375 Counter({0: 741})
+soviet C 8 -11.3125 5.8125 Counter({0: 858, 3: 10})
+soviet B/C SCAR 39e6f98cb15a3500fe5ca556c45f31e66c155e989a3a2a8044b4c312cea185e3
+german B 7 -69.75 6.6875 Counter({0: 410})
+german C 10 21.3125 4.75 Counter({0: 478})
+german B/C SCAR c00820ca0d171ebfe7de0b831a19a622e20c60fdac06ab9d0176b1eb5e55624f
+seats Counter({('train', 1): 275, ('anchor', 0): 128, ('B', 0): 32, ('C', 0): 32, ('train', 0): 13})
+soviet 3 434 44 38 mean mass, grad norm, grad bias, lag 0.1693425 0.0233023 0.0015294 733.2
+R3 mass 0.22150360208902198 round24 post mean bounds -3.675502308548559 -3.409981339931207
+soviet 5 2098 350 296 mean mass, grad norm, grad bias, lag 0.5283495 0.0353636 -0.0004365 661.3
+R3 mass 0.41558099008377464 round24 post mean bounds -2.02698864734941 -1.6553742307767552
+soviet 9 699 163 58 mean mass, grad norm, grad bias, lag 0.302308 0.0400163 -0.0013924 1114.5
+R3 mass 0.3629154078272033 round24 post mean bounds -0.11502726335246656 0.08201947817568753
+german 3 403 53 41 mean mass, grad norm, grad bias, lag 0.2500267 0.0337127 0.0003237 740.5
+R3 mass 0.26521285234276576 round24 post mean bounds -3.042318013411578 -2.8440546188695817
+german 5 926 293 259 mean mass, grad norm, grad bias, lag 0.3581244 0.042047 -0.0010402 714.1
+R3 mass 0.32536556997393096 round24 post mean bounds -1.0698610158733417 -0.8297736444315136
+german 9 515 38 21 mean mass, grad norm, grad bias, lag 0.3918488 0.0367709 0.0015103 859.1
+R3 mass 0.4094215776833033 round24 post mean bounds -4.892802815881981 -4.710909323773517
+soviet local gap bias gradient [-0.02794247 -0.03442366 -0.02365654] team + entropy [-0.06254664 -0.06418556 -0.06017555]
+soviet 120 Counter({(5, 0, 'alive'): 41, (9, 0, 'alive'): 21, (3, 0, 'alive'): 21, (5, 2, 'alive'): 14, (3, 1, 'alive'): 7, (9, 3, 'alive'): 5, (5, 0, 'dead'): 3, (5, 2, 'short'): 2, (9, 0, 'dead'): 2, (5, 2, 'dead'): 1, (5, 0, 'short'): 1, (3, 1, 'short'): 1, (3, 0, 'dead'): 1})
+german local gap bias gradient [0.04459755 0.00371885 0.01525816] team + entropy [0.04472802 0.020511   0.03062949]
+german 67 Counter({(9, 0, 'alive'): 20, (5, 0, 'alive'): 17, (3, 0, 'alive'): 8, (5, 2, 'alive'): 8, (9, 3, 'alive'): 6, (3, 1, 'alive'): 5, (3, 1, 'dead'): 1, (9, 3, 'short'): 1, (5, 2, 'dead'): 1})
+verified 12 seats 187 picks, RNG and windows Counter({'alive': 173, 'dead': 9, 'short': 5}) unique losses 8
+3 0 30 Counter({'alive': 29, 'dead': 1}) 16 -4.3125000600000005
+3 1 14 Counter({'alive': 12, 'dead': 1, 'short': 1}) 8 -2.695312545
+5 0 62 Counter({'alive': 58, 'dead': 3, 'short': 1}) 52 -17.0141316225
+5 2 26 Counter({'alive': 22, 'dead': 2, 'short': 2}) 20 -6.145428915
+9 0 43 Counter({'alive': 41, 'dead': 2}) 18 -2.9061838125
+9 3 12 Counter({'alive': 11, 'short': 1}) 4 -0.6598752075000001
+worker_w00.stdout [P4] pid=60196 private=True exited=1 rec=0 bridge=d89968cee12ae9bfa088e94a196144e608d5cf525973ca0f7a436fe417f366b9
+worker_w01.stdout [P4] pid=31396 private=True exited=1 rec=0 bridge=d89968cee12ae9bfa088e94a196144e608d5cf525973ca0f7a436fe417f366b9
+worker_w02.stdout [P4] pid=7460 private=True exited=1 rec=0 bridge=d89968cee12ae9bfa088e94a196144e608d5cf525973ca0f7a436fe417f366b9
+worker_w03.stdout [P4] pid=54148 private=True exited=1 rec=0 bridge=d89968cee12ae9bfa088e94a196144e608d5cf525973ca0f7a436fe417f366b9
+worker_w04.stdout [P4] pid=63056 private=True exited=1 rec=0 bridge=d89968cee12ae9bfa088e94a196144e608d5cf525973ca0f7a436fe417f366b9
+worker_w05.stdout [P4] pid=61340 private=True exited=1 rec=0 bridge=d89968cee12ae9bfa088e94a196144e608d5cf525973ca0f7a436fe417f366b9
+worker_w06.stdout [P4] pid=62852 private=True exited=1 rec=0 bridge=d89968cee12ae9bfa088e94a196144e608d5cf525973ca0f7a436fe417f366b9
+worker_w07.stdout [P4] pid=46956 private=True exited=1 rec=0 bridge=d89968cee12ae9bfa088e94a196144e608d5cf525973ca0f7a436fe417f366b9
+[STAGING] active_user_items=seed bytes=6494
+[P4] batch=1 workers=8 expert=4 train=(0, 1) base_explore=0
+[SELFPLAY] workers={0: 0, 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0, 7: 0} rc3=0
+[SELFPLAY soviet] WR=0.00% (0/4) dVP=-150.250 L=9.250 T3=4/4 T4=4/4 MT=16 cmd=6614/0
+[SELFPLAY german] WR=100.00% (4/4) dVP=+150.250 L=1.500 T3=4/4 T4=4/4 MT=11 cmd=7974/0
+[EXPERT soviet] WR=50.00% (1/2) dVP=+53.000 L=6.500 T3=1/2 T4=1/2 MT=2 cmd=1250/0
+[EXPERT german] WR=50.00% (1/2) dVP=+56.000 L=5.500 T3=2/2 T4=2/2 MT=4 cmd=1969/0
+[P4_PPO] soviet samples=120 gen=1 eps=6/6 loss=2.863585 KL=0.0066290 cand=(30, 62, 28) pick=(8, 17, 5) greedy_gt0=(0, 0, 0)
+[P4_PPO] german samples=67 gen=1 eps=6/6 loss=2.085590 KL=0.0066114 cand=(14, 26, 27) pick=(6, 9, 7) greedy_gt0=(0, 0, 0)
+This run: rec=0, 9 historical recordings size/mtime unchanged (metadata only).
+Native gym *.traj* / *.ttraj* = 0 / 0.
+Coh2Battle.exe = 0, RelicCoH2.exe = 0 (Get-Process)
+e43f7472d4736ba71b06ad62d662f6bce6c8297506d31e533683c7c36d6f6eff checkpoints_p4_r3_init/german/tactical_branch_v1.bin
+6eaf61c8b940ab2255392e13c096866800afe70eae34d63bca39d085ba1c1cb5 checkpoints_p4_r3_init/soviet/tactical_branch_v1.bin
+57af3d9e9268c53afc7734ca6dfb53b20f79a4c7799ed6c8141e281fcf4afe29 realtime_tactics_audit/p4_r3/smoke/round_00001/german/tactical_branch_v1.bin
+24be04f1656708c0bbb276e229e29c7bc63c16574df6665357a893bd909fd960 realtime_tactics_audit/p4_r3/smoke/round_00001/soviet/tactical_branch_v1.bin
+9794eb04e4c4990fe3c484a87fc87f40e68ad7f31d29e5d93f5b16f8310766d8 tactical_branch.scar
+01a14fc9cbdadfc99bad43c7f677310ec49900163632d1479c9992db2743e700 tactical_branch.py
+c435f45bbf0920445a49fa8e7ffbc2200fe37d7e5d534a2c196f1175925e422d tactical_ppo_update.py
+470bed619aeb0e8ebce048b5dde75c60ba155b689c4a79f8700059c1bf61ebf5 train_native.py
+b0dd78a4b65d1ea34572251c62e7c3b91891829391abbed1c6ff4acf52519a27 worker_loop.py
+6a2464f0f73e844aad8bde0a2e669939b02baded303a1de9a0b26d15456061f4 smoke_gym.py
+1edb4742a1680344671d4d149655fd4d8df37258977c67cfee23bfaa4cb3ee01 test_tactical_branch.py
+ff12da74ac6725c06ecd5be22f7ffcc58aea3699086094fe8b828acf6017fa26 p4_r2_audit.py
+74b57c2242a6a2aac7577c191bf0d25c8f56cd1afe0226764796ed059a1a07e7 p4_r3_audit.py
+3dc1e0e939120988a6a10c7dc131a76b2173f9ea9c96754384e61939a0fb1d7c realtime_tactics_audit/p4_r3/r2_families.csv
+9c7c1efd06d3e003e8039706352e97befd82406057fc11553a8ca279a8916d3b realtime_tactics_audit/p4_r3/r2_maps.csv
+1b20314890aefc422c67bd2f615a1247a006efb51e94bf6050b7a1ce824cc777 realtime_tactics_audit/p4_r3/r2_rounds.csv
+a0f4213e3c32061f4b2ce17a68712e2c93acda609dc76cc4e6ca2925e49f43b8 realtime_tactics_audit/p4_r3/r2_sandbags.csv
+1564e5eb350474c895e681b166bcc82a4f0075854de167bdf553c0a77ff47cd5 realtime_tactics_audit/p4_r3/r2_seats.csv
+451e8b94d98ccc502502d5de6dd07f63f256c2577972a18102748b8b49e45b6b realtime_tactics_audit/p4_r3/r3_seats.csv
+d3c11de7a156973cddae552f21bb8aa817fe44daa312b1a2bb2a0c45d3dae3c3 realtime_tactics_audit/p4_r3/r3_windows.csv
+c3fe86f93250ebb65ed54e854495c5a5618f4b6a50849e0ade7b4eba8ea6a742 realtime_tactics_audit/p4_r3/smoke/batch_00001/updates.json

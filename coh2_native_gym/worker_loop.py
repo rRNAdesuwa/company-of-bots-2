@@ -51,6 +51,13 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--german-1v1", action="store_true")
     ap.add_argument("--selfplay-german", type=Path)
+    ap.add_argument("--tactical-branch", action="store_true")
+    ap.add_argument("--tactical-r3", action="store_true")
+    ap.add_argument("--tactical-soviet", type=Path)
+    ap.add_argument("--tactical-german", type=Path)
+    ap.add_argument("--tactical-temp", type=float, default=1.)
+    ap.add_argument("--tactical-sample", action="store_true")
+    ap.add_argument("--tactical-seed", type=int, default=42)
     ap.add_argument("--worker-id", type=int, required=True)
     ap.add_argument("--worker-tag", type=str, default="train")
     ap.add_argument("--faction", choices=["soviet", "german"], required=True)
@@ -72,7 +79,17 @@ def main() -> int:
     ap.add_argument("--ep-timeout", type=float, default=300.0)
     ap.add_argument("--recycle-every", type=int, default=3, help="Cleanly exit after N eps in train mode to avoid CoH2 RAM leak")
     ap.add_argument("--summary-out", type=Path, default=None)
+    ap.add_argument("--archive-replays", action="store_true")
+    ap.add_argument("--export-playback", action="store_true")
     args = ap.parse_args()
+    args.archive_replays |= args.export_playback
+    if args.tactical_branch:
+        import tactical_branch
+        tactical_branch.worker_config(args)
+    elif args.tactical_soviet or args.tactical_german or args.tactical_sample or args.tactical_r3:
+        ap.error("sidecars require --tactical-branch")
+    if args.archive_replays and (not args.summary_out or args.selfplay_german):
+        ap.error("Only model vs AI evaluation supports replay export")
     os.environ.pop("COH2_GYM_GERMAN_1V1", None)
     if args.german_1v1:
         if (args.faction != "german" or not os.getenv("COH2_GYM_ARCHIVES")
@@ -105,7 +122,8 @@ def main() -> int:
 
     scar_file = args.run_dir / f"scar_w{args.worker_id:02d}_{args.faction}_d{args.diff}.scar"
     build_gym_scar(scar_file, own_faction=args.faction, opp_diff=args.diff, german_1v1=args.german_1v1,
-                   selfplay=bool(args.selfplay_german))
+                   selfplay=bool(args.selfplay_german), tactical_branch=args.tactical_branch,
+                   tactical_r3=args.tactical_r3)
 
     worker_root = WORKER_POOL_ROOT / f"{args.worker_tag}_w{args.worker_id:02d}"
     if os.getenv("COH2_GYM_ARCHIVES"):
@@ -139,6 +157,13 @@ def main() -> int:
 
     user = Path(manifest["user_data"])
     bridge = Path(os.getenv("COH2_GYM_BRIDGE", BRIDGE_DLL)).resolve()
+    if not args.tactical_branch and bridge.parent.parent.parent.name=="tactical":
+        raise ValueError("tactical DLL requires --tactical-branch")
+    if args.tactical_branch:
+        bridge = tactical_branch.BRIDGE.resolve(strict=True)
+        blocker = user/"playback"/"temp.rec"/"no_recording"
+        blocker.parent.mkdir(parents=True,exist_ok=False)
+        blocker.touch()
     cfg = NativeAdapterConfiguration(
         policy_path=Path(manifest["authorization"]),
         arguments=("-multiple_instances", "-userdir", str(user), "-window", "-nomovies", "-refresh", "60") + PRUNE_FLAGS,
@@ -177,6 +202,11 @@ def main() -> int:
             lobby=replace(request.lobby, slots=new_slots),
             runtime=replace(request.runtime, disable_rendering=True),
         )
+    if args.archive_replays:
+        request = replace(request, runtime=replace(request.runtime, save_replays=True))
+    if args.tactical_branch and (request.runtime.save_replays or request.runtime.export_replays_to_playback
+                                 or not cfg.isolate_game_desktop or "-nosound" not in cfg.arguments):
+        raise RuntimeError("unsafe tactical session")
     job_dir = args.run_dir / f"job_w{args.worker_id:02d}"
     job_dir.mkdir(parents=True, exist_ok=True)
     script_path = job_dir / "promoter_session.lua"
@@ -200,6 +230,7 @@ def main() -> int:
     last_seq = None
     floor_mtime = None
     ep = 0
+    saving_replay = False
     try:
         auth = adapter.authorize(session)
         if not auth.native_path_intact:
@@ -217,8 +248,10 @@ def main() -> int:
             ep += 1
             t0 = time.perf_counter()
             if ep > 1:
-                adapter.restart_to_frontend(session, scenario=request.lobby.map.scenario, settle_seconds=1.0)
+                if not args.archive_replays:
+                    adapter.restart_to_frontend(session, scenario=request.lobby.map.scenario, settle_seconds=1.0)
                 floor_mtime = time.time()
+            started = time.time()
             offset = bridge_log.stat().st_size if bridge_log.exists() else 0
             boot = adapter.bootstrap(
                 session, request, script_path, ep,
@@ -236,7 +269,7 @@ def main() -> int:
             while time.perf_counter() - tp0 < args.ep_timeout:
                 if shadow and shadow.error:
                     raise RuntimeError("shadow stream failed") from shadow.error
-                if args.selfplay_german and bridge_log.exists():
+                if (args.selfplay_german or args.tactical_branch) and bridge_log.exists():
                     with bridge_log.open("rb") as log:
                         log.seek(checked)
                         chunk = log.read()
@@ -264,6 +297,7 @@ def main() -> int:
             # has already consumed the file. Never reuse a previous episode's proof.
             deadline = time.monotonic() + 5.0
             committed = f"GYM_TRAJ_COMMIT ep={ep} ".encode()
+            commit_ok = True
             while time.monotonic() < deadline:
                 with bridge_log.open("rb") as log:
                     log.seek(offset)
@@ -279,7 +313,11 @@ def main() -> int:
                 time.sleep(0.05)
             else:
                 print(f"[W{args.worker_id:02d} ERR] ep={ep} missing trajectory commit", flush=True)
-                return 5
+                if not args.archive_replays:
+                    return 5
+                # A missing learning record invalidates the evaluation, but
+                # the native replay of this finished world is independent.
+                commit_ok = False
             t_match = time.perf_counter() - t0 - t_boot
             own_team_1b = 1 if use_human_vs_ai else 2
             won = (winner == own_team_1b)
@@ -292,6 +330,17 @@ def main() -> int:
             }
             if args.selfplay_german:
                 rec.update(matchup="selfplay", diff=4, policy_profile=3)
+            if args.archive_replays:
+                from replay_archive import archive_replay
+                # Close the writer for *this* episode before another world can reuse temp.rec.
+                saving_replay = True
+                adapter.restart_to_frontend(session, scenario=request.lobby.map.scenario, settle_seconds=1.0)
+                rec["replay"] = archive_replay(user, args.run_dir.parent, faction=args.faction,
+                    started=started, winner=winner, tickers=tickers, own_team=own_team_1b,
+                    export=args.export_playback)
+                saving_replay = False
+                if not commit_ok:
+                    return 5
             results.append(rec)
             label = "SOV vs GER" if args.selfplay_german else f"{args.faction[:3].upper()} d={args.diff}"
             print(
@@ -301,14 +350,22 @@ def main() -> int:
             )
     finally:
         try:
-            adapter.shutdown(session)
+            closed = adapter.shutdown(session)
+            if args.tactical_branch:
+                if (not closed.process_exited or not closed.loose_files_restored or closed.details.get("failures")
+                        or not blocker.is_file() or any(p.is_file() for p in user.rglob("*.rec"))):
+                    raise RuntimeError("incomplete tactical shutdown or replay guard failure")
+                print(f"[P4] pid={session.pid} private={cfg.isolate_game_desktop} exited=1 rec=0 "
+                      f"bridge={cfg.expected_hook_sha256}",flush=True)
         except Exception as exc:
+            if args.tactical_branch:
+                raise
             print(f"[W{args.worker_id:02d} WARN] shutdown err: {exc}", flush=True)
         try:
             log_dir.rmdir()
         except OSError:
             pass
-        if os.getenv("COH2_GYM_ARCHIVES"):
+        if os.getenv("COH2_GYM_ARCHIVES") and not saving_replay:
             from isolated_stage import clean_private
             clean_private(worker_root)
 

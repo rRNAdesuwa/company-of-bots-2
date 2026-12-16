@@ -57,7 +57,26 @@ inline int PairEnd(void* L) {
     Push(L,"OK");
     return 1;
 }
+#ifdef COH2_GYM_TACTICAL
+inline int TacticalRequest(void* L) {
+    const char* msg=Argument(L,1);
+    if (!msg || !msg[0] || msg[1]!='|') return 0;
+    const bool german=msg[0]=='1';
+    if ((!german && msg[0]!='0') || (controllers.empty() && g_faction!=int(german))) return 0;
+    const auto& s=german && !controllers.empty() ? GermanSeat() : seat<>;
+    const auto result=s.tactic(msg+2);
+    if (result.empty()) return 0;
+    Push(L,result);
+    return 1;
+}
+#endif
 inline bool RegisterGym(uintptr_t base,uintptr_t lua,LogFn log) {
+#ifdef COH2_GYM_TACTICAL
+    if (!base || !lua) return false;
+    void* state=reinterpret_cast<void*>(lua);
+    reinterpret_cast<LuaPushCClosureFn>(base+kLuaPushCClosureRva)(state,TacticalRequest,0);
+    reinterpret_cast<LuaSetFieldFn>(base+kLuaSetFieldRva)(state,kLuaGlobalsIndex,"Gym_Tactical");
+#endif
     char flag[8]{}, name[128]{};
     bool shadow=GetEnvironmentVariableA("COH2_GYM_SHADOW_QUEUE",name,sizeof(name))>0;
     if (shadow && !Shadow::Open(name)) {

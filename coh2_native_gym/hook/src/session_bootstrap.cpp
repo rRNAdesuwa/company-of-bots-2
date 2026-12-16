@@ -353,10 +353,45 @@ bool GermanDuelRequested() {
     char key[4]{};
     return GetEnvironmentVariableA("COH2_GYM_GERMAN_1V1", key, sizeof(key)) == 1 && key[0]=='1';
 }
+
+// Only the dedicated visible build accepts this opt-in. Leave the desktop
+// requirement for pause handling, training and all other operations intact.
+bool VisibleDuelStage() {
+#ifdef COH2_GYM_VISIBLE_DUEL
+    const auto flag = [](const char* name, char value) {
+        char s[4]{};
+        return GetEnvironmentVariableA(name,s,sizeof(s)) == 1 && s[0] == value;
+    };
+    if (!GermanDuelRequested() || !flag("COH2_FASTSIM_BURST",'1') ||
+        !flag("COH2_FASTSIM_NOSLEEP",'0') || !flag("COH2_FASTSIM_SKIP_UI",'0') ||
+        !flag("COH2_GYM_EXPLORE",'0') || GetEnvironmentVariableW(L"COH2_GYM_SELFPLAY",nullptr,0))
+        return false;
+    wchar_t exe[MAX_PATH]{}, stage[MAX_PATH]{}, archives[MAX_PATH]{}, desktop[256]{};
+    DWORD bytes = 0;
+    if (!GetUserObjectInformationW(GetThreadDesktop(GetCurrentThreadId()),UOI_NAME,
+            desktop,sizeof(desktop),&bytes) || _wcsicmp(desktop,L"Default") != 0) return false;
+    const DWORD n = GetModuleFileNameW(nullptr,exe,MAX_PATH);
+    const DWORD s = GetEnvironmentVariableW(L"COH2_GYM_VISIBLE_DUEL_STAGE",stage,MAX_PATH);
+    const DWORD a = GetEnvironmentVariableW(L"COH2_GYM_ARCHIVES",archives,MAX_PATH);
+    if (!n || n >= MAX_PATH || !s || s >= MAX_PATH || !a || a >= MAX_PATH) return false;
+    const std::wstring root(stage);
+    const auto split = root.rfind(L"\\stage_");
+    if (split == std::wstring::npos || split+7 >= root.size() ||
+        root.find_first_not_of(L"0123456789",split+7) != std::wstring::npos) return false;
+    const auto pool = root.substr(0,split);
+    const auto slash = pool.rfind(L'\\');
+    return slash != std::wstring::npos && pool.compare(slash,11,L"\\.gym_pool_") == 0 &&
+        !_wcsicmp(archives,(pool + L"\\Archives").c_str()) &&
+        !_wcsicmp(exe,(root + L"\\engine\\Coh2Battle.exe").c_str());
+#else
+    return false;
+#endif
+}
+
 bool SetDuelDefault(uintptr_t base, bool enable) {
     if (!enable && !g_alliedDefault) return true;
     char local[4]{}, offline[4]{};
-    if (!UseLocalBattleParty() || !PrivateBootstrapDesktop() ||
+    if (!UseLocalBattleParty() || !(PrivateBootstrapDesktop() || VisibleDuelStage()) ||
         GetEnvironmentVariableA("COH2_LOOP_LOCAL_ONLY",local,sizeof(local))!=1 || local[0]!='1' ||
         GetEnvironmentVariableA("COH2_LOOP_OFFLINE",offline,sizeof(offline))!=1 || offline[0]!='1' ||
         !GetEnvironmentVariableA("COH2_GYM_ARCHIVES",nullptr,0) ||
