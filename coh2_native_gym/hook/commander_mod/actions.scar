@@ -1,0 +1,280 @@
+-- Only the probe requests orders. Without CM_DUAL no order goes to the expert CPU.
+local runs,once,untilTime={}, {}, {}
+local function group(e)
+    local eg=EGroup_CreateIfNotFound("cm_eg")
+    EGroup_Clear(eg)
+    EGroup_Add(eg,e)
+    return eg
+end
+local function squads(s)
+    local sg=SGroup_CreateIfNotFound("cm_sg")
+    SGroup_Clear(sg)
+    SGroup_Add(sg,s)
+    return sg
+end
+local function state(p)
+    local pid=Player_GetID(p)
+    if not runs[pid] then runs[pid]={done={},attempt={},last=0,units=0,lock=0,next=0} end
+    return runs[pid]
+end
+local function note(tag,text)
+    if not once[tag] then CMlog(text) once[tag]=true end
+end
+local function free(p)
+    return Player_GetMaxPopulation(p,CT_Personnel)-Player_GetCurrentPopulation(p,CT_Personnel)
+end
+local function report(p,key,act,why)
+    CMlog(act.." key="..key.." "..CMv(p).." "..(why or ""))
+end
+local function denied(p,key,reason,detail)
+    local name=tostring(Player_GetID(p))..key..reason
+    if once[name] then return end
+    once[name]=true
+    report(p,key,"DENY","reason="..reason.." "..(detail or ""))
+    local r=state(p)
+    table.insert(r.audit,{time=World_GetGameTime()+0.5,key=key,reason=reason})
+    r.lock=World_GetGameTime()+0.6
+end
+local function order(p,key,action,detail)
+    local r=state(p)
+    report(p,key,"REQUEST",detail)
+    action()
+    report(p,key,"RETURN")
+    r.done[key]=World_GetGameTime()
+    r.lock=World_GetGameTime()+1
+    table.insert(r.audit,{time=World_GetGameTime()+0.5,key=key,reason="order"})
+end
+
+local function structs(p)
+    local eg=Player_GetEntities(p)
+    local out={}
+    for i=1,EGroup_CountSpawned(eg) do
+        local e=EGroup_GetSpawnedEntityAt(eg,i)
+        local name=short(Entity_GetBlueprint(e))
+        if Entity_GetBuildingProgress(e)>=0.999 and Player_GetID(Entity_GetPlayerOwner(e))==Player_GetID(p) then
+            out[name]=e
+        end
+    end
+    return out
+end
+local function callin(p,r,now,key,tech,ability,mp,recharge)
+    local pos=CMhq(p)
+    local bp=BP_GetAbilityBlueprint(ability)
+    local can=Player_CanCastAbilityOnPosition(p,bp,pos)
+    local detail="can="..tostring(can).." has="..tostring(Player_HasAbility(p,bp))
+    if r.done[key] then
+        local elapsed=now-r.done[key]
+        if elapsed>=recharge and free(p)<9 and Player_GetResource(p,RT_Manpower)>=mp then
+            denied(p,key,free(p)==0 and "full" or "pop",detail)
+        end
+        if elapsed>=1 and elapsed<recharge and not can then
+            denied(p,key,"cooldown",detail)
+        end
+        if elapsed>0 and r.prev[key]~=can then
+            report(p,key,"CAST_STATE",detail.." elapsed="..elapsed)
+            r.prev[key]=can
+        end
+        return false
+    end
+    if Player_GetResource(p,RT_Command)<2 then denied(p,key,"cp",detail) return false end
+    if not CMgate(p,tech) then return false end
+    if Player_GetResource(p,RT_Manpower)<mp then denied(p,key,"mp",detail) return false end
+    if free(p)<9 then denied(p,key,free(p)==0 and "full" or "pop",detail) return false end
+    if CM_PLAN=="cap" and p==CMcpu then return false end
+    if not can then denied(p,key,"engine",detail) return false end
+    if now<r.lock then return false end
+    r.prev[key]=true
+    order(p,key,function() Command_PlayerPosAbility(p,p,pos,bp,false) end,
+         detail..string.format(" x=%.1f z=%.1f",pos.x,pos.z))
+    return true
+end
+local function produce(p,r,now,key,e,unit,mp,fu,pop,ok)
+    if r.done[key] or now<r.lock then return false end
+    if not e or not ok then denied(p,key,"tech") return false end
+    if Entity_GetProductionQueueSize(e)>0 then return false end
+    if free(p)<pop then denied(p,key,"pop") return false end
+    if Player_GetResource(p,RT_Manpower)<mp then denied(p,key,"mp") return false end
+    if Player_GetResource(p,RT_Fuel)<fu then denied(p,key,"fuel") return false end
+    if key=="G1" then
+        local own=Player_GetSquads(p)
+        for i=1,SGroup_CountSpawned(own) do
+            if short(Squad_GetBlueprint(SGroup_GetSpawnedSquadAt(own,i)))==unit then
+                denied(p,key,"limit") return false
+            end
+        end
+    end
+    local bp=BP_GetSquadBlueprint(unit)
+    order(p,key,function() Command_EntityBuildSquad(p,group(e),bp) end,
+        "producer="..Entity_GetGameID(e).." bp="..unit)
+    report(p,key,"QUEUE","n="..Entity_GetProductionQueueSize(e))
+    return true
+end
+local function movement(p,now)
+    local pts=EGroup_CreateIfNotFound("cm_points")
+    EGroup_Clear(pts)
+    World_GetStrategyPoints(pts,true)
+    local sg=Player_GetSquads(p)
+    local taken={}
+    for i=1,SGroup_CountSpawned(sg) do
+        local s=SGroup_GetSpawnedSquadAt(sg,i)
+        local sid=Squad_GetGameID(s)
+        local bp=short(Squad_GetBlueprint(s))
+        if (bp=="conscript_squad_mp" or bp=="pioneer_squad_mp" or bp=="combat_engineer_squad_mp" or
+            bp=="panzer_grenadier_squad_mp" or bp=="guards_troops_mp") and
+            sid~=CM_BUILDER and not Squad_IsRetreating(s) and not Squad_IsAttacking(s,3) and
+            (untilTime[sid] or 0)<now then
+            local a=Squad_GetPosition(s)
+            local best,score=nil,1e8
+            for j=1,EGroup_CountSpawned(pts) do
+                local e=EGroup_GetSpawnedEntityAt(pts,j)
+                if not taken[Entity_GetGameID(e)] and not Entity_IsStrategicPointCapturedBy(e,p) then
+                    local pos=Entity_GetPosition(e)
+                    local d=math.sqrt((a.x-pos.x)^2+(a.z-pos.z)^2)
+                    local name=short(Entity_GetBlueprint(e))
+                    if string.find(name,"fuel") then d=d-46 end
+                    if CM_PLAN=="armor" and Entity_IsVictoryPoint(e) then d=d+19 end
+                    if Entity_IsVictoryPoint(e) then d=d-15 end
+                    if d<score then best=e score=d end
+                end
+            end
+            if best then
+                taken[Entity_GetGameID(best)]=true
+                Command_SquadEntity(p,squads(s),SCMD_Capture,group(best),false)
+                untilTime[sid]=now+23
+            end
+        end
+    end
+end
+local function side(p,now)
+    local r=state(p)
+    local sov=Player_GetRaceName(p)=="soviet"
+    if not r.audit then r.audit={} r.prev={} end
+    for i=table.getn(r.audit),1,-1 do
+        local a=r.audit[i]
+        if now>=a.time then
+            report(p,a.key,"CHECK","reason="..a.reason)
+            table.remove(r.audit,i)
+        end
+    end
+    if now<3.5 then return end
+    if sov and CMmarkPoll then CMmarkPoll(p,now) end
+    if r.placement then CMsettle(p,r,now) return end
+    if r.gun then CMgunProgress(p,r,now) if r.refund then return end end
+    if sov then
+        callin(p,r,now,"S1","guard_troops","cmd_guard_troops",360,36)
+        if (CM_PLAN~="armor" and CM_PLAN~="repair") or p~=CMown or r.done.S4 then
+            callin(p,r,now,"S2","hm120_mortar_unlock","cmd_120mm_mortar_crew",340,60)
+        end
+    end
+    if now<r.next then return end
+    r.next=now+1
+    local buildings=structs(p)
+    local hq=buildings.hq_mp or buildings.german_hq_mp
+    if not hq then return end
+    local phase=not sov and Player_HasUpgrade(p,BP_GetUpgradeBlueprint("battle_phase_2_mp"))
+    if sov then
+        if CM_PLAN=="repair" and p==CMown and buildings.motorpool_mp then
+            produce(p,r,now,"M5",buildings.motorpool_mp,"m5_halftrack_squad_mp",240,30,5,
+                not Player_HasUpgrade(p,BP_GetUpgradeBlueprint("theatre_of_war_1941")))
+        end
+        if CMgate(p,"t34_85_unlock") and not Player_HasUpgrade(p,BP_GetUpgradeBlueprint("theatre_of_war_1941")) then
+            produce(p,r,now,"S4",buildings.tank_depot_mp,"t_34_85_squad_mp",380,130,14,true)
+        end
+    else
+        if CMgate(p,"halftrack_250_unlock") and (CM_PLAN~="armor" or p~=CMown or r.done.G1) then
+            produce(p,r,now,"G3",hq,"infantry_250_halftrack_mp",210,20,3,phase)
+        end
+        if CMgate(p,"armor_commander") then
+            produce(p,r,now,"G1",hq,"panzer_iv_command_squad_mp",360,100,12,
+                buildings.hintere_panzerwerk_mp or buildings.schweres_kriegswerk_mp)
+        end
+    end
+    if sov and CMmark and p==CMown and CMgate(p,"mark_vehicle") and not r.mark and now>=r.lock then
+        local visible=Player_GetSquads(CMcpu)
+        for i=1,SGroup_CountSpawned(visible) do
+            local target=SGroup_GetSpawnedSquadAt(visible,i)
+            if Player_CanSeeSquad(p,target,false) and Squad_HasVehicle(target) then
+                local ok,why=CMmark(p,target,hq)
+                if ok then r.mark=now r.lock=now+2 return end
+                denied(p,"S3",why)
+            end
+        end
+    end
+    if CMvehicles then CMvehicles(p,r,now,sov,order,denied,group,squads) end
+    if p~=CMown then return end
+    local buildArmor=CM_PLAN=="armor" or CM_PLAN=="repair"
+    if CM_PLAN=="tech" or buildArmor or CM_PLAN=="gun" then
+        if buildArmor and not CM_BUILDER then
+            -- Keep the first sapper capturing until a spare is trained near tech time.
+            local target=sov and 53 or 75
+            if not r.spare and Player_GetResource(p,RT_Fuel)>=target and
+               Entity_GetProductionQueueSize(hq)==0 and now>=r.lock then
+                local type=sov and "combat_engineer_squad_mp" or "pioneer_squad_mp"
+                if produce(p,r,now,"BUILDER",hq,type,sov and 170 or 200,0,5,true) then
+                    r.spare=now
+                end
+            end
+        end
+        if CM_PLAN=="gun" and not sov and Player_GetResource(p,RT_Command)>=6 then
+            local pioneers=Player_GetSquads(p)
+            local ready=false
+            for i=1,SGroup_CountSpawned(pioneers) do
+                local s=SGroup_GetSpawnedSquadAt(pioneers,i)
+                if short(Squad_GetBlueprint(s))=="pioneer_squad_mp" and not Squad_IsRetreating(s) then
+                    CM_BUILDER=Squad_GetGameID(s)
+                    ready=true
+                end
+            end
+            if not ready and now>=r.lock and now>=(r.replace or 0) and not r.done.G2 and Player_GetResource(p,RT_Manpower)>=200 then
+                if produce(p,r,now,"ENGINEER"..tostring(now),hq,"pioneer_squad_mp",200,0,5,true) then
+                    r.replace=now+25
+                end
+            end
+        end
+        if not CM_BUILDER and CM_PLAN~="gun" and (not buildArmor or r.spare and now-r.spare>=19) then
+            local sg=Player_GetSquads(p)
+            for i=1,SGroup_CountSpawned(sg) do
+                local s=SGroup_GetSpawnedSquadAt(sg,i)
+                if short(Squad_GetBlueprint(s))==(sov and "combat_engineer_squad_mp" or "pioneer_squad_mp") then
+                    local sPos=Squad_GetPosition(s)
+                    local home=CMhq(p)
+                    if not buildArmor or (sPos.x-home.x)^2+(sPos.z-home.z)^2<25^2 then
+                        CM_BUILDER=Squad_GetGameID(s) break
+                    end
+                end
+            end
+        end
+        if not buildArmor or CM_BUILDER then
+            CMconstruct(p,r,now,buildings,sov,order,denied,squads,group)
+        end
+    end
+    if r.last<=now then movement(p,now) r.last=now+4 end
+    if r.lock>now or Entity_GetProductionQueueSize(hq)>0 then return end
+    local mp=Player_GetResource(p,RT_Manpower)
+    if not sov and not phase and not r.done.PHASE and Player_GetResource(p,RT_Fuel)>=40 and mp>=100 then
+        order(p,"PHASE",function() Command_EntityUpgrade(p,group(hq),BP_GetUpgradeBlueprint("battle_phase_2_mp"),false,false) end)
+        return
+    end
+    local infantry=sov and "conscript_squad_mp" or (phase and "panzer_grenadier_squad_mp" or "pioneer_squad_mp")
+    local price=sov and 240 or (phase and 340 or 200)
+    local reserve=(sov and r.units>=4 and not r.done.S2) and 780 or 0
+    if not sov and CM_LOCAL_PAIR and not r.done.G3 and r.units>=4 then reserve=350 end
+    if CM_PLAN=="tech" and r.units>=4 then reserve=math.max(reserve,400) end
+    if CM_PLAN=="gun" and Player_GetResource(p,RT_Command)>=6 then reserve=425 end
+    if buildArmor then
+        reserve=0
+        if r.units>=7 and CM_BUILDER then reserve=390 end
+        if not r.spare and Player_GetResource(p,RT_Fuel)>(sov and 45 or 60) then reserve=220 end
+        if sov and r.units<5 then infantry="combat_engineer_squad_mp" price=170 end
+    end
+    if r.units<23 and mp>=price+reserve and free(p)>25 and (phase or sov or r.units<6) then
+        if produce(p,r,now,"BASE"..r.units,hq,infantry,price,0,9,true) then r.units=r.units+1 end
+    end
+end
+function CMstep(now)
+    if not CM_CLEAN then return end
+    CMpair(now)
+    if CM_PLAN=="observe" then return end
+    side(CMown,now)
+    if CM_DUAL then side(CMcpu,now) end
+end

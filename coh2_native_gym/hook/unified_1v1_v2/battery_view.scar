@@ -1,0 +1,31 @@
+        -- A fixed leFH is a gun entity plus its crew. The gun isn't an
+        -- ordinary spawned infantryman. Validate the actual owned roster
+        -- and a live cannon instead of applying the mobile-unit predicate.
+        if not enemy and sq and short(Squad_GetBlueprint(sq))=="howitzer_105mm_le_fh18_artillery_mp" then
+            local sid=Squad_GetGameID(sq)
+            if not sid or sid<=0 or World_OwnsSquad(sq) or
+                Player_GetID(Squad_GetPlayerOwner(sq))~=Player_GetID(player) then return end
+            local members,crew,gun={},0,nil
+            for i=0,Squad_Count(sq)-1 do
+                local e=Squad_EntityAt(sq,i)
+                if e and Entity_GetHealth(e)>0 then
+                    local kind=short(Entity_GetBlueprint(e))
+                    if kind=="howitzer_105mm_le_fh18_mp" then
+                        if gun or Player_GetID(Entity_GetPlayerOwner(e))~=Player_GetID(player) then return end
+                        gun=e
+                    elseif kind=="howitzer_crew_mp" then
+                        crew=crew+1
+                        members[crew]=e
+                    end
+                end
+            end
+            if not gun or crew==0 or Entity_GetHealthMax(gun)<=0 then return end
+            table.insert(members,1,gun)
+            local p=Entity_GetPosition(gun)
+            if not vector(p) then return end
+            return {id=sid,bp="howitzer_105mm_le_fh18_artillery_mp",p=p,sq=sq,n=#members,max=5,
+                members=members,hp=Entity_GetHealth(gun)/Entity_GetHealthMax(gun),
+                supp=0,cover=TTC2_Read(Squad_GetCoverLevel,sq) or 0,team=true,heavy=true,
+                busy=Entity_GetBuildingProgress(gun)<1,active=TTC2_Read(Squad_GetActiveCommand,sq),
+                hit=Squad_IsUnderAttack(sq,3),armor=false,inf=false,eng=false,moving=false}
+        end

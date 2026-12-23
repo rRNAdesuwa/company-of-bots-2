@@ -49,8 +49,11 @@ SBP,m5a1_stuart_squad_mp,aef,light,5,1,80.0,m5a1_stuart_mp,8047
 SBP,m7b1_priest_squad_mp,aef,indirect,3,1,60.0,m7b1_priest_mp,8048
 SBP,m8_greyhound_squad_mp,aef,light,5,1,43.0,m8_greyhound_mp,8049
 SBP,m8a1_hmc_squad_mp,aef,indirect,3,1,70.0,m8a1_hmc_mp,8050
+SBP,paratroopers_plane_atgun,aef,air,-1,0,?,paratroopers_plane_atgun,8053
+SBP,paratroopers_plane_hmg,aef,air,-1,0,?,paratroopers_plane_hmg,8054
 SBP,paratroopers_plane_mines_matt_test_mp,aef,air,-1,0,?,paratroopers_plane_mines_matt_test_mp,8056
 SBP,paratroopers_plane_paras,aef,air,-1,0,?,pm_aef_airborne_paratroopers_plane_paras,8057
+SBP,p47_rockets,aef,air,-1,0,?,p47_rockets,8061
 SBP,p_47_mark_mp,aef,air,-1,0,?,p47_mark_vehicle_mp,8063
 SBP,t34_calliope_squad_mp,aef,rocket,9,1,110.0,t34_calliope_mp,8064
 SBP,brit_forward_hq_mp,british,support,-1,0,?,brit_forward_hq_mp,8065

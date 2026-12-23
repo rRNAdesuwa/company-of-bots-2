@@ -1,0 +1,69 @@
+-- One bridge per Soviet player. Uses the existing HQ for the native entity ->
+-- squad overload. No skipCost flag, item, new unit, swapped blueprint or free CP.
+local marks={}
+local function markState(p)
+    local id=Player_GetID(p)
+    if not marks[id] then marks[id]={untilTime=0} end
+    return marks[id]
+end
+function CMmarkEvent(e,t)
+    if not e or scartype(e)~=ST_ENTITY or not t or scartype(t)~=ST_SQUAD then return end
+    local p=Entity_GetPlayerOwner(e)
+    local m=markState(p)
+    local a=m.pending
+    if not a or a.eid~=Entity_GetGameID(e) or a.sid~=Squad_GetGameID(t) or a.executed then
+        CMlog("FAULT unmatched mark")
+        return
+    end
+    a.executed=World_GetGameTime()
+    m.untilTime=a.executed+105
+    CMlog("MARK_EVENT eid="..a.eid.." target="..a.sid.." "..CMv(p))
+end
+function CMmarkPoll(p,now)
+    local m=markState(p)
+    local a=m.pending
+    if not a then return end
+    if not a.executed then
+        if now-a.start>3 then error("mark execution missing") end
+        return
+    end
+    local paid=a.mu+(now-a.start)*Player_GetResourceRate(p,RT_Munition)-Player_GetResource(p,RT_Munition)
+    if not a.paid then
+        local origin="native"
+        if math.abs(paid)<0.05 then
+            if Player_GetResource(p,RT_Munition)<80 then error("mark reservation lost") end
+            Player_AddResource(p,RT_Munition,-80)
+            origin="scar"
+        elseif math.abs(paid-80)>0.05 then error("ambiguous mark charge") end
+        CMlog("MARK_PAID "..CMv(p).." target="..a.sid.." eid="..a.eid.." source="..origin)
+        a.paid=now
+    elseif now-a.paid>=0.5 then
+        if math.abs(paid-80)>0.07 then error("mark charge mismatch") end
+        CMlog("MARK_CHECK "..CMv(p).." target="..a.sid.." net="..paid)
+        m.pending=nil
+    end
+end
+function CMmark(p,t,h)
+    local now=World_GetGameTime()
+    local m=markState(p)
+    if not CMgate(p,"mark_vehicle") then return false,"cp" end
+    if not t or World_OwnsSquad(t) or Player_GetTeam(Squad_GetPlayerOwner(t))==Player_GetTeam(p) or
+        not Player_CanSeeSquad(p,t,false) or Squad_Count(t)<1 or not Squad_HasVehicle(t) then return false,"target" end
+    if m.pending or now<m.untilTime then return false,"cooldown" end
+    local mu=Player_GetResource(p,RT_Munition)
+    if mu<80 then return false,"mu" end
+    local ab=BP_GetAbilityBlueprint("mark_vehicle")
+    if not Player_HasAbility(p,ab) or not Player_CanCastAbilityOnSquad(p,ab,t) then return false,"engine" end
+    if not h or short(Entity_GetBlueprint(h))~="hq_mp" or Player_GetID(Entity_GetPlayerOwner(h))~=Player_GetID(p) or
+       Entity_GetBuildingProgress(h)<1 then return false,"hq" end
+    if not Entity_HasAbility(h,ab) then Entity_AddAbility(h,ab) end
+    if not Entity_HasAbility(h,ab) then return false,"binding" end
+    local g=EGroup_CreateIfNotFound("cm_mark_hq")
+    EGroup_Clear(g)
+    EGroup_Add(g,h)
+    local id=Squad_GetGameID(t)
+    m.pending={mu=mu,eid=Entity_GetGameID(h),sid=id,start=now}
+    CMlog("MARK_SEND "..CMv(p).." eid="..Entity_GetGameID(h).." target="..id.." bp="..short(Squad_GetBlueprint(t)).." can=true visible=true")
+    Command_EntityTargetSquadAbility(p,g,t,ab,false,false)
+    return true,"sent"
+end

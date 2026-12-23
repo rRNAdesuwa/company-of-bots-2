@@ -1,0 +1,116 @@
+-- Narrow, local fallback for the U1 two-seat template. It does not select a .win.
+CM_INTEL = {soviet={"build_su76_stug","arpen_hmgs","dmg_t70"},
+            german={"upgrade_cost_251","arpen_stug","ability_cost_grenadiers"}}
+function CMloadouts(p)
+    local names={}
+    for _,key in ipairs(CM_INTEL[Player_GetRaceName(p)]) do
+        if Player_HasUpgrade(p,BP_GetUpgradeBlueprint(key)) then table.insert(names,key) end
+    end
+    return table.concat(names,",")
+end
+-- Clearing a player upgrade does not remove permanent player-target actions.
+-- Only undo verified passive multipliers on a seat where that bulletin was active.
+function CMneutralize(p,prior)
+    local function undo(key,scope,modifier,target,factor)
+        if not prior[key] then return end
+        local m=Modifier_Create(scope,"modifiers\\"..modifier..".lua",MUT_Multiplication,false,1/factor,target)
+        local applied=Modifier_ApplyToPlayer(m,p)
+        CMlog("COUNTER pid="..Player_GetID(p).." key="..key.." factor="..factor.." result="..tostring(applied~=nil))
+        if not applied then error("bulletin counter failed") end
+    end
+    if prior.upgrade_cost_251 then
+        local u=BP_GetUpgradeBlueprint("sdkfz_251_halftrack_flammpanzerwagen_upgrade_mp")
+        local price=Player_GetUpgradeCost(p,u,RT_Munition)
+        if math.abs(price-85.5)<0.01 then
+            undo("upgrade_cost_251",MAT_Upgrade,"upgrade_cost_munition_modifier",u,0.95)
+        end
+        local after=Player_GetUpgradeCost(p,u,RT_Munition)
+        CMlog("NORMALIZED pid="..Player_GetID(p).." before="..price.." after="..after)
+        if math.abs(after-90)>0.01 then error("unresolved 251 discount") end
+    end
+    if prior.ability_cost_grenadiers then
+        undo("ability_cost_grenadiers",MAT_Ability,"ability_cost_munition_multiplier",BP_GetAbilityBlueprint("grenadier_panzerfaust_mp"),0.96)
+    end
+    if prior.build_su76_stug then
+        undo("build_su76_stug",MAT_SquadType,"squad_build_time_modifier",BP_GetSquadBlueprint("su-76m_mp"),0.90)
+    end
+end
+function CMrestrict()
+    if World_GetPlayerCount()~=2 then error("pair size") end
+    local check={}
+    for i=1,2 do
+        local p=World_GetPlayerAt(i)
+        local faction=Player_GetRaceName(p)
+        if not CM_INTEL[faction] or check[faction] then error("pair race") end
+        check[faction]=true
+    end
+    for i=1,2 do
+        local p=World_GetPlayerAt(i)
+        local faction=Player_GetRaceName(p)
+        CMobserve(p,true)
+        local before=CMloadouts(p)
+        if faction=="german" and CM_RESTRICT then
+            local cost=Player_GetUpgradeCost(p,BP_GetUpgradeBlueprint("sdkfz_251_halftrack_flammpanzerwagen_upgrade_mp"),RT_Munition)
+            CMlog("RATE251 pid="..Player_GetID(p).." stage=before price="..cost)
+        end
+        if CM_RESTRICT then
+            Player_SetCommandAvailability(p,PCMD_SetCommander,ITEM_LOCKED)
+            for _,key in ipairs(CM_WATCH[faction]) do
+                local approved=false
+                if CM_LOCAL_PAIR then
+                    for _,tech in ipairs(CM_TECH[faction]) do if tech[1]==key then approved=true end end
+                end
+                if not approved then Player_SetUpgradeAvailability(p,BP_GetUpgradeBlueprint(key),ITEM_LOCKED) end
+            end
+            if faction=="soviet" then
+                Player_SetAbilityAvailability(p,BP_GetAbilityBlueprint("il-2_sturmovik_attack_advanced"),ITEM_LOCKED)
+            end
+            local prior={}
+            for _,key in ipairs(CM_INTEL[faction]) do
+                local bp=BP_GetUpgradeBlueprint(key)
+                Player_SetUpgradeAvailability(p,bp,ITEM_LOCKED)
+                if Player_HasUpgrade(p,bp) then prior[key]=true Player_RemoveUpgrade(p,bp) end
+            end
+            CMneutralize(p,prior)
+        end
+        CMlog("INIT race="..faction.." intel_before="..before.." intel_now="..CMloadouts(p).." lock="..tostring(CM_RESTRICT))
+    end
+    CM_READY=true
+    if CM_RESTRICT then Rule_AddInterval(CMcheck,0.125) end
+end
+function CMstart()
+    local ok,err=pcall(CMrestrict)
+    if not ok then CMlog("FAULT "..tostring(err)) end
+end
+-- An engine AI can still select its default even after the command is locked.
+-- Revoke observed match upgrades only, never touch equipment or inventory.
+function CMfilter()
+    local now=World_GetGameTime()
+    local clean=true
+    for i=1,2 do
+        local p=World_GetPlayerAt(i)
+        local race=Player_GetRaceName(p)
+        if CMloadouts(p)~="" then error("bulletin reappeared") end
+        for _,key in ipairs(CM_WATCH[race]) do
+            local bp=BP_GetUpgradeBlueprint(key)
+            if Player_HasUpgrade(p,bp) and not (CM_LOCAL_PAIR and CM_PENDING[key] and CMgate(p,key)) then
+                if not CM_RESTRICT then error("stock ability on restricted .win") end
+                Player_RemoveUpgrade(p,bp)
+                local left=Player_HasUpgrade(p,bp)
+                CMlog("REVOKE race="..race.." key="..key.." remains="..tostring(left))
+                if left then clean=false end
+            end
+        end
+    end
+    if not clean then error("loadout still active") end
+    CM_CLEAN=now>=2.5
+end
+function CMcheck()
+    local ok,err=pcall(CMfilter)
+    if not ok then
+        CM_READY=false
+        CM_CLEAN=false
+        CMlog("FAULT "..tostring(err))
+        Rule_RemoveMe()
+    end
+end

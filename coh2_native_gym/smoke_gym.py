@@ -223,7 +223,7 @@ def run_gym_smoke(worker_id: int, faction: str, diff: int, model_path: Path, bat
         for ep in range(1, count + 1):
             result = run_one_realtime(faction, model_path, batch_root, map_id, diff, tickets,
                                       worker_id=worker_id, episode=ep, export_playback=export_playback,
-                                      traj_dir=traj_dir)
+                                      traj_dir=traj_dir, tactical_branch=False)
             episodes.append(result)
             for line in Path(result["log"]).read_text("utf-8", errors="replace").splitlines():
                 if any(key in line for key in ("gym_engine:", "GYM_EP_END", "GYM_STEP", "GYM_LUA:")):

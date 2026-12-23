@@ -1,0 +1,77 @@
+-- Deterministic setup for paid atomic probes only. No mutation of map, units or income.
+function CMsg(s)
+    local g=SGroup_CreateIfNotFound("closure_lab_squad")
+    SGroup_Clear(g)
+    SGroup_Add(g,s)
+    return g
+end
+function CMeg(e)
+    local g=EGroup_CreateIfNotFound("closure_lab_entity")
+    EGroup_Clear(g)
+    EGroup_Add(g,e)
+    return g
+end
+function CMdist(a,b) return math.sqrt((a.x-b.x)^2+(a.z-b.z)^2) end
+function CMlist(p)
+    local g=Player_GetSquads(p)
+    local res={}
+    for j=1,SGroup_CountSpawned(g) do
+        local s=SGroup_GetSpawnedSquadAt(g,j)
+        if Squad_Count(s)>0 and not World_OwnsSquad(s) and Player_GetID(Squad_GetPlayerOwner(s))==Player_GetID(p) then
+            table.insert(res,s)
+        end
+    end
+    return res
+end
+function CMfind(p,bp)
+    for _,s in ipairs(CMlist(p)) do
+        if Squad_GetGameID(s)==bp or short(Squad_GetBlueprint(s))==bp then return s end
+    end
+end
+function CMbuildings(p)
+    local eg=Player_GetEntities(p)
+    local b={}
+    for i=1,EGroup_CountSpawned(eg) do
+        local e=EGroup_GetSpawnedEntityAt(eg,i)
+        if Entity_GetBuildingProgress(e)>=1 then b[short(Entity_GetBlueprint(e))]=e end
+    end
+    return b
+end
+function CMorder(p,key,fn,detail)
+    CMlog("REQUEST key="..key.." "..CMv(p).." "..(detail or ""))
+    fn()
+    CMlog("RETURN key="..key.." "..CMv(p))
+end
+function CMtrain(p,e,unit,mp,fu,pop)
+    if not e or Entity_GetProductionQueueSize(e)~=0 or Player_GetResource(p,RT_Manpower)<mp or
+       Player_GetResource(p,RT_Fuel)<fu or Player_GetMaxPopulation(p,CT_Personnel)-Player_GetCurrentPopulation(p,CT_Personnel)<pop then return false end
+    CMorder(p,unit,function() Command_EntityBuildSquad(p,CMeg(e),BP_GetSquadBlueprint(unit)) end)
+    return Entity_GetProductionQueueSize(e)>0
+end
+local started=false
+function CMstep(now)
+    if not CM_CLEAN or now<5 then return end
+    if not started then
+        AI_Enable(CMcpu,false)
+        if AI_IsEnabled(CMcpu) or AI_IsEnabled(CMown) then error("controller conflict") end
+        started=true
+        for i=1,2 do
+            local p=World_GetPlayerAt(i)
+            if Player_GetRaceName(p)=="soviet" then CMS=p else CMG=p end
+            local h=CMhq(p)
+            CMlog("LAB "..CMv(p).." ai=false x="..h.x.." z="..h.z)
+        end
+        local eg=EGroup_CreateIfNotFound("lab_points")
+        EGroup_Clear(eg)
+        World_GetStrategyPoints(eg,true)
+        for j=1,EGroup_CountSpawned(eg) do
+            local e=EGroup_GetSpawnedEntityAt(eg,j)
+            local pos=Entity_GetPosition(e)
+            CMlog("POINT bp="..short(Entity_GetBlueprint(e)).." x="..pos.x.." z="..pos.z)
+        end
+    end
+    if AI_IsEnabled(CMcpu) or AI_IsEnabled(CMown) then error("automation resumed") end
+    if CM_PLAN=="mines" then CMmineStep(now) return end
+    CMpair(now)
+    CMbattle(now)
+end

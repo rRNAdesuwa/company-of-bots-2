@@ -1,0 +1,139 @@
+-- Per-unit clock. The Soviet toggle's native on/off timers are both zero.
+-- Bind the common 60s action gate to a real debit on the same surviving vehicle.
+local paidRepair={}
+function CMrepair(p,s,dispatch)
+    if not s or World_OwnsSquad(s) or Player_GetID(Squad_GetPlayerOwner(s))~=Player_GetID(p) or
+       Squad_Count(s)~=1 or not Squad_HasVehicle(s) then return false,"target" end
+    local sov=Player_GetRaceName(p)=="soviet"
+    if not CMgate(p,sov and "vehicle_self_repair_training" or "vehicle_repair_german") then return false,"cp" end
+    local e=Squad_EntityAt(s,0)
+    local eid=Entity_GetGameID(e)
+    local bp=BP_GetAbilityBlueprint(sov and "vehicle_crew_repair_toggle_mp" or "german_vehicle_emergency_repair_ability_mp")
+    if not (sov and Squad_HasAbility(s,bp) or not sov and Entity_HasAbility(e,bp)) then return false,"ability" end
+    if Entity_GetHealth(e)>=Entity_GetHealthMax(e) then return false,"full" end
+    if Squad_IsMoving(s) or Squad_IsUnderAttack(s,10) or Squad_IsAttacking(s,10) or Squad_IsUpgradingAny(s) then
+        return false,"combat_or_moving"
+    end
+    local now=World_GetGameTime()
+    local before=Player_GetResource(p,RT_Munition)
+    if before<35 then return false,"mu" end
+    if paidRepair[eid] and now-paidRepair[eid]<60 then return false,"cooldown" end
+    if Squad_IsDoingAbility(s,bp) or not Squad_CanCastAbilityOnPosition(s,bp,Squad_GetPosition(s)) then
+        return false,"engine"
+    end
+    local g=SGroup_CreateIfNotFound("cm_repair")
+    SGroup_Clear(g)
+    SGroup_Add(g,s)
+    local send=function() Command_SquadAbility(p,g,bp,false,false) end
+    if dispatch then dispatch(send) else send() end
+    if math.abs(before-Player_GetResource(p,RT_Munition)-35)>0.01 then error("repair debit not confirmed") end
+    paidRepair[eid]=now
+    return true,"paid"
+end
+-- Vehicle effects are read from the same live squad and entity on each sample.
+local last={}
+local function sample(tag,p,s,e)
+    local opt=BP_GetUpgradeBlueprint("vehicles_optics")
+    CMlog(tag.." "..CMv(p).." sid="..Squad_GetGameID(s).." eid="..Entity_GetGameID(e)..
+        " bp="..short(Squad_GetBlueprint(s)).." hp="..Entity_GetHealth(e).." max="..Entity_GetHealthMax(e)..
+        " crit="..tostring(Squad_HasAnyCritical(s)).." radius="..Entity_GetSightOuterRadius(e)..
+        " moving="..tostring(Squad_IsMoving(s)).." scope="..tostring(Squad_HasUpgrade(s,opt))..
+        " queue="..(Squad_HasProductionQueue(s) and Squad_GetProductionQueueSize(s) or -1))
+end
+function CMvehicles(p,r,now,sov,order,denied,group,squads)
+    local sg=Player_GetSquads(p)
+    local cp=Player_GetResource(p,RT_Command)
+    for i=1,SGroup_CountSpawned(sg) do
+        local s=SGroup_GetSpawnedSquadAt(sg,i)
+        local sid=Squad_GetGameID(s)
+        if Squad_Count(s)==1 and Squad_HasVehicle(s) and Player_GetID(Squad_GetPlayerOwner(s))==Player_GetID(p) then
+            local e=Squad_EntityAt(s,0)
+            local bp=short(Squad_GetBlueprint(s))
+            local opt=BP_GetUpgradeBlueprint("vehicles_optics")
+            local canOpt=not sov and (bp=="infantry_250_halftrack_mp" or bp=="panzer_iv_command_squad_mp" or bp=="panzer_iv_squad_mp")
+            local repair=BP_GetAbilityBlueprint(sov and "vehicle_crew_repair_toggle_mp" or "german_vehicle_emergency_repair_ability_mp")
+            local canRep=(sov and Squad_HasAbility(s,repair)) or ((not sov) and Entity_HasAbility(e,repair))
+            local health=Entity_GetHealth(e)
+            local injured=health<Entity_GetHealthMax(e)-0.1
+            local safe=not Squad_IsAttacking(s,10) and not Squad_IsUnderAttack(s,10)
+            local key=sov and "S5" or "G5"
+            local old=last[sid] or {}
+            last[sid]=old
+            local pos=Squad_GetPosition(s)
+            local home=CMhq(p)
+            local active=sov and Squad_IsDoingAbility(s,repair)
+            if not old.first then
+                old.first=now
+                sample("VEHICLE",p,s,e)
+                CMlog("CHOICES sid="..sid.." repair="..tostring(canRep).." scope="..tostring(canOpt))
+            end
+            if CM_PLAN=="gun" and p==CMown and bp=="infantry_250_halftrack_mp" and cp>=6 and
+               not old.cover and not Squad_IsUpgradingAny(s) and not injured then
+                -- Scout a nearby supplied approach. Do not reveal fog or use enemy information.
+                local rear=World_Pos(home.x+(home.x>0 and -32 or 32),0,home.z+(home.z>0 and -32 or 32))
+                if World_IsInSupply(p,rear) then
+                    Cmd_Move(squads(s),rear,false)
+                    old.cover=now
+                end
+            end
+            if CM_PLAN=="repair" and p==CMown and sov and bp=="m5_halftrack_squad_mp" and not old.repair then
+                if injured and (not old.home or now-old.home>=20 and
+                    (pos.x-home.x)^2+(pos.z-home.z)^2>30^2) then
+                    Cmd_Move(squads(s),World_Pos(home.x+9,0,home.z+6),false)
+                    old.home=now
+                    sample("WITHDRAW",p,s,e)
+                elseif not injured and not old.home and (not old.front or now-old.front>=45) then
+                    Cmd_Move(squads(s),World_Pos(home.x*0.42,0,home.z*0.42),false)
+                    old.front=now
+                end
+            end
+            if canOpt and not r.done.G4 and not Squad_HasUpgrade(s,opt) and not Squad_IsUpgradingAny(s)
+               and CMgate(p,"stationary_los_gain") and World_IsInSupply(p,pos) and now>=r.lock
+               and not Entity_HasUpgrade(e,BP_GetUpgradeBlueprint("251_radio_lockout")) then
+                if Player_GetResource(p,RT_Munition)<30 then denied(p,"G4","mu")
+                else
+                    sample("SCOPE_PRE",p,s,e)
+                    order(p,"G4",function() Command_SquadUpgrade(p,squads(s),opt,false,false) end,"sid="..sid)
+                    old.scope=now
+                end
+            end
+            if old.scope and now-old.scope<=65 then
+                local dt=now-old.scope
+                if dt==0 or dt==1 or (dt>=18 and dt<=34) or dt==45 or dt==60 then sample("SCOPE",p,s,e) end
+                if dt==25 and p==CMown and Squad_HasUpgrade(s,opt) and not Squad_IsMoving(s) and safe then
+                    Cmd_Move(squads(s),World_Pos(pos.x-15,0,pos.z+8),false)
+                end
+            end
+            if canRep and injured and now>=r.lock and not active and
+               CMgate(p,sov and "vehicle_self_repair_training" or "vehicle_repair_german") then
+                local can=Squad_CanCastAbilityOnPosition(s,repair,pos)
+                if Player_GetResource(p,RT_Munition)<35 then denied(p,key,"mu","sid="..sid.." can_pos="..tostring(can))
+                elseif not safe or Squad_IsMoving(s) then denied(p,key,"combat_or_moving","sid="..sid)
+                elseif not Squad_IsUpgradingAny(s) then
+                    local accepted,reason=CMrepair(p,s,function(send)
+                        sample("REPAIR_PRE",p,s,e)
+                        order(p,key,send,"sid="..sid.." eid="..Entity_GetGameID(e).." can_pos="..tostring(can))
+                    end)
+                    if accepted then old.repair=now
+                    else denied(p,key,reason,"sid="..sid) end
+                end
+            end
+            if old.repair then
+                local dt=now-old.repair
+                if dt<=85 then
+                    local available=Squad_CanCastAbilityOnPosition(s,repair,pos)
+                    if old.can~=available or dt==60 then
+                        CMlog("REPAIR_GATE key="..key.." sid="..sid.." can_pos="..tostring(available)..
+                            " elapsed="..dt.." injured="..tostring(injured).." safe="..tostring(safe))
+                        old.can=available
+                    end
+                end
+                if dt<=25 or dt==35 or dt==60 or dt==82 then
+                    sample("REPAIR",p,s,e)
+                    if sov then CMlog("TOGGLE sid="..sid.." active="..tostring(active)..
+                        " item="..tostring(Squad_HasSlotItem(s,BP_GetSlotItemBlueprint("self_repair_dummy_slot_item")))) end
+                end
+            end
+        end
+    end
+end

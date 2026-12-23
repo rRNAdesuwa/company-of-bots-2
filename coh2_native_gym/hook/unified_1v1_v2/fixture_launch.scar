@@ -1,0 +1,35 @@
+-- Only linked into armor / battery fixtures. Use the production feasible
+-- producer, unit, upgrade and debit code. The lab arranges a known gun site
+-- and a stationary test target so the same barrage is reproducible.
+function V2ScopeReady(p,sid)
+    if p~=CMown then return true end
+    local t=offer(p,16,CMbuildings(p))
+    return t and t.a.id==sid
+end
+function V2FixtureLaunch(p,k,sid,bp,site,face)
+    if p~=CMown then error("foreign production request") end
+    local t
+    if k==14 or k==22 then
+        local c=purchases[k]
+        if not V2Mask(p,k,c[2],c[3],c[4],c[5],c[6],delay[k]) or not CMgate(p,c[1]) then
+            error("fixture production mask "..k)
+        end
+        local a=V.own[sid]
+        if not a or not a.sq or Squad_GetGameID(a.sq)~=sid then error("missing battery actor") end
+        t={a=a,bp=bp,site=site,face=face,b={p=site}}
+    else
+        t=offer(p,k,CMbuildings(p))
+        if not t or sid and t.a.id~=sid then error("fixture offer unavailable "..k) end
+    end
+    if not V2FixtureDecision(k,t.a.id) then error("fixture selection") end
+    local sent=launch(p,k,t)
+    V2Ticket=nil
+    if not sent then error("fixture debit "..k) end
+    emit("V2_LAUNCH act="..k.." sid="..t.a.id.." source=commerce")
+    if k==14 then
+        local token=gun.placement.token
+        gun=nil
+        return token
+    end
+    return true
+end

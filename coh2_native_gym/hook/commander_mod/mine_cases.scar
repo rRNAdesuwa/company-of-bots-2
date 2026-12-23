@@ -1,0 +1,159 @@
+local plan,index,executor,phase,deadline,sid,c,point,nextPoll,seen
+local function pos(x,z) return World_Pos(x,0,z) end
+local function logReject(s,kind,target,want)
+    local m=Player_GetResource(CMown,RT_Munition)
+    local ok,reason=executor.submit(s,kind,target)
+    CMlog("MINE_DENY kind="..kind.." "..CMv(CMown).." reason="..tostring(reason).." want="..want.." diff="..(m-Player_GetResource(CMown,RT_Munition)))
+    if ok or reason~=want then error("negative case "..want) end
+end
+function CMmineStep(now)
+    local sov=CMown==CMS
+    if not phase then
+        executor=CMMines(CMown,CMcpu)
+        plan=sov and {{"tm35",125,-78,30,true},{"tm35",125,-78,30},{"demo",84,-46,65,true},{"demo",84,-46,65}} or
+            {{"teller",125,-78,50,true},{"teller",125,-78,50},{"field",112,-97,60,true},{"field",112,-97,60},{"field",100,-97,15},{"field",100,-82,15},{"field",112,-82,15}}
+        sid=Squad_GetGameID(CMfind(CMown,sov and "combat_engineer_squad_mp" or "pioneer_squad_mp"))
+        for _,row in ipairs(plan) do
+            logReject(CMfind(CMown,sid),row[1],pos(row[2],row[3]),"ammo")
+        end
+        for _,s in ipairs(CMlist(CMcpu)) do Cmd_Stop(CMsg(s)) end
+        phase="next"
+        index=0
+        nextPoll=now
+    end
+    local s=CMfind(CMown,sid)
+    if not s then error("builder lost") end
+    if now<nextPoll then return end
+    if phase=="next" then
+        index=index+1
+        c=plan[index]
+        if not c then
+            phase="contact"
+            c={kind=sov and "tm35" or "field",minimum=sov and 30 or 15}
+            deadline=now+250
+            return
+        end
+        point=pos(c[2],c[3])
+        Cmd_Move(CMsg(s),point,false)
+        phase="wait"
+        nextPoll=now+10
+        deadline=now+1300
+    elseif phase=="contact" then
+        -- Only after proof of release. Challenge the guard at a real defended base.
+        if not c.sent and Player_GetResource(CMown,RT_Munition)>=c.minimum+1 then
+            Cmd_Move(CMsg(s),CMhq(CMcpu),false)
+            c.sent=now
+        end
+        local suppressed=Squad_IsPinnedOrSuppressed(s)
+        local combat=Squad_IsUnderAttack(s,5) or Squad_IsAttacking(s,5)
+        if c.sent and ((combat and not c.combat) or suppressed) then
+            logReject(s,c.kind,Squad_GetPosition(s),"unsafe")
+            CMlog("CONTACT sid="..sid.." suppressed="..tostring(suppressed).." fighting="..tostring(combat))
+            c.combat=true
+        end
+        if suppressed or now>=deadline then
+            if not c.combat then error("missing contact") end
+            CMlog("MINES_END "..CMv(CMown))
+            CM_LIMIT=now
+        end
+    elseif phase=="wait" then
+        if now>deadline then error("wait timeout") end
+        if Player_GetResource(CMown,RT_Munition)<c[4]+1 then nextPoll=now+1 return end
+        if Squad_IsMoving(s) then return end
+        local here=Squad_GetPosition(s)
+        local ok,reason=false,nil
+        for radius=1,9 do
+            for j=1,12 do
+                local dest=pos(here.x+radius*math.cos(j*math.pi/6),here.z+radius*math.sin(j*math.pi/6))
+                ok,reason=executor.check(s,c[1],dest)
+                if ok then point=dest break end
+            end
+            if ok then break end
+        end
+        if not ok then
+            if now>=(c.next or 0) then
+                CMlog("SITE_WAIT kind="..c[1].." reason="..reason.." x="..here.x.." z="..here.z.." idle="..tostring(Squad_GetActiveCommand(s)==SQUADSTATEID_Idle))
+                c.next=now+15
+            end
+            nextPoll=now+1
+            return
+        end
+        local invalid=CMhq(CMown)
+        local allow,why=executor.check(s,c[1],invalid)
+        CMlog("SITE_DENY kind="..c[1].." reason="..tostring(why))
+        if allow or (why~="site" and why~="blocked") then error("building footprint accepted") end
+        if not executor.submit(s,c[1],point) then error("lay failed") end
+        logReject(s,c[1],point,"pending")
+        c.start=now
+        phase="lay"
+    elseif phase=="lay" then
+        local status,a=executor.tick(c[5] and now-c.start>=(c[1]=="field" and 1.5 or 4))
+        if status then
+            if status=="aborted" and c[5] then
+                phase="next" nextPoll=now+2 return
+            end
+            if status~="built" or c[5] then error("unexpected completion") end
+            c.eid=a.eid
+            c.when=now
+            logReject(s,c[1],point,"overlap")
+            if c[1]=="demo" then
+                local ok,why=executor.detonate(c.eid)
+                CMlog("SAFE eid="..c.eid.." reason="..tostring(why))
+                if ok then error("premature detonation") end
+            end
+            c.depart=Squad_GetPosition(s)
+            Cmd_Move(CMsg(s),pos(point.x+(c[1]=="demo" and 25 or 18),point.z+2),false)
+            phase="move"
+        end
+    elseif phase=="move" then
+        local move=CMdist(Squad_GetPosition(s),c.depart)
+        if now-c.when>35 then error("builder stuck") end
+        if move<7 or now-c.when<3 then return end
+        local entities=executor.objects()
+        if c[1]~="field" and not entities[c.eid] then error("missing product") end
+        if c[1]=="field" then
+            local n=0
+            for id,e in pairs(entities) do
+                if short(Entity_GetBlueprint(e))=="mine_field_mine_mp" and Entity_GetHealth(e)>0 then n=n+1 end
+            end
+            CMlog("FIELD_LIVE eid="..c.eid.." total="..n)
+        end
+        CMlog("RELEASE kind="..c[1].." sid="..sid.." eid="..c.eid.." move="..move.." elapsed="..(now-c.when))
+        if c[1]=="demo" then
+            phase="lure"
+            deadline=now+190
+        else phase="next" end
+    elseif phase=="lure" then
+        local ok,why=executor.detonate(c.eid)
+        if not seen or seen~=why then
+            CMlog("SAFE eid="..c.eid.." reason="..tostring(why))
+            seen=why
+        end
+        if why=="friendly" and now-c.when>12 and now>=(c.shift or 0) then
+            Cmd_Move(CMsg(s),pos(point.x+22,point.z-14),false)
+            c.shift=now+15
+        end
+        if why=="no_target" and not c.sent then
+            local target=CMfind(CMcpu,"pioneer_squad_mp")
+            c.target=Squad_GetGameID(target)
+            Cmd_Move(CMsg(target),point,false)
+            c.sent=now
+            CMlog("LURE sid="..c.target.." eid="..c.eid)
+        elseif ok then
+            phase="blast"
+            deadline=now+15
+            c.fired=now
+        end
+        if now>deadline then error("lure timeout") end
+    elseif phase=="blast" then
+        if now-c.fired<0.75 then return end
+        local target=CMfind(CMcpu,c.target)
+        local hp=target and Squad_GetHealth(target) or 0
+        local e=executor.objects()[c.eid]
+        CMlog("BLAST eid="..c.eid.." present="..tostring(e~=nil).." valid="..tostring(Entity_IsValid(c.eid))..
+            " target="..c.target.." hp="..hp.." remaining="..(target and Squad_Count(target) or 0))
+        if not e and not Entity_IsValid(c.eid) then phase="next"
+        elseif now>deadline then error("blast unconfirmed") end
+        nextPoll=now+0.5
+    end
+end

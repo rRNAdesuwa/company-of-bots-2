@@ -93,6 +93,11 @@ Gym_Init,Gym_TickSafe,Gym_CheckAndNotifyEnd=single.init,single.safe,single.finis
             end
             st.checked=st.checked+1
             if op == "BUILD" then'''),
+        ('local pos, facing = Gym_FindBuildSpot(own_p, sg, ebp, GYM_STATE.own_hq_pos)',
+         '''local pos, facing = Gym_FindBuildSpot(own_p, sg, ebp, GYM_STATE.own_hq_pos)
+                            if pos == nil and GYM_OWN_FACTION == "german" and tier == 4 then
+                                pos, facing = P5FindT4Spot(own_p, sg, ebp, GYM_STATE.own_hq_pos)
+                            end'''),
         ('if ok then GYM_STATE.cmds_ok =','if ok then P5Confirm(f); GYM_STATE.cmds_ok ='),
         ('if GYM_AUDIT and GYM_STATE.cmds_fail <= 8 then','if GYM_STATE.cmds_fail <= 8 then'),
         ('if uidx == nil then uidx = 1 end','if uidx == nil then uidx = -1 end'),

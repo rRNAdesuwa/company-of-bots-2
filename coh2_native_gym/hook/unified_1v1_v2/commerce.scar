@@ -1,0 +1,504 @@
+-- Feasibility is constructed from the live owner, never from account equipment.
+-- One eligible conditional draw at a time. Reservations are per player.
+local tx,shots,charges,delay={}, {}, {}, {}
+local cursorPaid=0
+local mine,gun
+local trucks,commanders,batteries=0,0,0
+local deployed={}
+-- Bound actual live objects, including children of S-mine fields.
+local function roomForMine(k)
+    local count=0
+    for id,s in pairs(deployed) do
+        local alive=Entity_IsValid(id)
+        if not alive and s.k==21 then
+            for child in pairs(s.children) do
+                if Entity_IsValid(child) then alive=true break end
+            end
+        end
+        if not alive then deployed[id]=nil
+        elseif s.k==k then count=count+1 end
+    end
+    return count<((k==19 or k==21) and 2 or 3)
+end
+local purchases={
+    [8]={"guard_troops",2,360,0,0,9,"guards_troops_mp","cmd_guard_troops",36},
+    [9]={"hm120_mortar_unlock",2,340,0,0,9,"hm-120_38_mortar_squad_mp","cmd_120mm_mortar_crew",60},
+    [10]={"mark_vehicle",8,0,80,0,0},
+    [11]={"t34_85_unlock",0,380,0,130,14,"t_34_85_squad_mp"},
+    [12]={"vehicle_self_repair_training",7,0,35,0,0},
+    [13]={"armor_commander",0,360,0,100,12,"panzer_iv_command_squad_mp"},
+    [14]={"howitzer_105mm_emplacement",8,400,0,50,13},
+    [15]={"halftrack_250_unlock",0,210,0,20,3,"infantry_250_halftrack_mp"},
+    [16]={"stationary_los_gain",5,0,30,0,0},
+    [17]={"vehicle_repair_german",4,0,35,0,0},
+    [18]={false,0,0,30,0,0,"tm35"},[19]={false,0,0,65,0,0,"demo"},
+    [20]={false,0,0,50,0,0,"teller"},[21]={false,0,0,15,0,0,"field"},
+    [22]={"howitzer_105mm_emplacement",8,0,0,0,0}
+}
+local function settlePaid(k,ok,detail)
+    local t=tx[k]
+    result(t.r,ok and 2 or 5,detail)
+    if book.locks[t.r.sid]==t then book.locks[t.r.sid]=nil end
+    tx[k]=nil
+end
+local function aimGun(p,a)
+    if a.bp~="howitzer_105mm_le_fh18_artillery_mp" then return end
+    local bp=BP_GetAbilityBlueprint(Squad_GetVeterancyRank(a.sq)>=3 and
+        "howitzer_105mm_barrage_vet3_ability_mp" or "howitzer_105mm_barrage_ability_mp")
+    for _,e in ipairs(a.members) do
+        if short(Entity_GetBlueprint(e))=="howitzer_105mm_le_fh18_mp" and Entity_GetBuildingProgress(e)>=1 and
+           Entity_HasUpgrade(e,BP_GetUpgradeBlueprint("howitzer_built")) and Entity_HasAbility(e,bp) then
+            for _,b in ipairs(V.enemies) do
+                if b.sq and Player_CanSeeSquad(p,b.sq,ANY) and Squad_CanCastAbilityOnPosition(a.sq,bp,b.p) then
+                    local safe=true
+                    for _,f in pairs(V.own) do if dist(f.p,b.p)<22 then safe=false end end
+                    if safe then return {a=a,b=b,bp=bp,eid=Entity_GetGameID(e)} end
+                end
+            end
+        end
+    end
+end
+local function site(p,a,k)
+    local row=orders[a.id]
+    if not freeEngineer(a) or V.incomplete or a.hit or
+       row and (row.special or row.emergency or row.busy) or
+       TTC2_Read(Squad_IsCapturingStrategicPoint,a.sq) then return end
+    -- A walking order to a distant flag isn't a capture in progress.
+    if a.active==SQUADSTATEID_Capture then
+        if k~=14 or not a.moving then return end
+        for _,q in pairs(V.pointPos) do if dist(a.p,q)<14 then return end end
+    end
+    -- An idle sapper can receive a *proposed* CAP on the exact tick
+    -- after conversion. Never divert a moving squad to lay a mine.
+    if k~=14 and (a.moving or a.active~=SQUADSTATEID_Idle) then return end
+    local kind=purchases[k][7]
+    if kind and not roomForMine(k) then return end
+    if kind and dist(a.p,V.home)<30 then return end
+    if kind then
+        for i=0,11 do
+            local d=k==19 and 3 or 6
+            local pos=World_Pos(a.p.x+math.cos(i*.524)*d,0,a.p.z+math.sin(i*.524)*d)
+            if mine.check(a.sq,kind,pos) then return {a=a,site=pos,kind=kind} end
+        end
+        return
+    end
+    -- A construction order can start in the HQ sector, whereas a legal
+    -- emplacement may have to be outside it. Try the nearest ring first.
+    -- Never commit an engineer to a distant or unseen walk through a cone.
+    local bp=BP_GetEntityBlueprint("howitzer_105mm_le_fh18_mp")
+    local builders=CMsg(a.sq)
+    for _,d in ipairs({8,13,18,23,29,36,44,52}) do
+        for i=0,15 do
+            local x,z=math.cos(i*math.pi/8),math.sin(i*math.pi/8)
+            local pos=World_Pos(a.p.x+x*d,0,a.p.z+z*d)
+            if World_IsInSupply(p,pos) and not V.danger(pos) and
+               (d<=18 or not V.path(a.p,pos,V.sector)) then
+                local face=World_Pos(pos.x+(V.home.x>0 and -10 or 10),0,pos.z+1)
+                if Player_CanConstructOnPosition(p,builders,bp,pos,face) then
+                    return {a=a,site=pos,face=face,bp=bp}
+                end
+            end
+        end
+    end
+end
+local function producer(p,k,bld)
+    local h=bld.hq_mp or bld.german_hq_mp
+    if not h then return end
+    if k==11 then
+        if Player_HasUpgrade(p,BP_GetUpgradeBlueprint("theatre_of_war_1941")) then return end
+        h=bld.tank_depot_mp
+    elseif k==13 then
+        if commanders>0 or not (bld.hintere_panzerwerk_mp or bld.schweres_kriegswerk_mp) or CMfind(p,purchases[k][7]) then return end
+    elseif k==15 then
+        if trucks>=2 or CMfind(p,purchases[k][7]) or
+           not Player_HasUpgrade(p,BP_GetUpgradeBlueprint("battle_phase_2_mp")) then return end
+    end
+    if h and Entity_GetProductionQueueSize(h)==0 then return h end
+end
+-- Construction spends only a surplus after armor is actually on the field.
+-- Keep one replacement squad's population and at least 60 fuel after payment.
+local function batteryReady(p,bld,minimum)
+    return side=="german" and batteries==0 and not gun and not tx[14] and bld.schweres_kriegswerk_mp and
+        not bld.howitzer_105mm_le_fh18_mp and V.now>=(delay[14] or 0) and
+        V2Cash.available(p,minimum or 400,0,110,25) and
+        (CMfind(p,"panzer_iv_squad_mp") or CMfind(p,"panzer_iv_command_squad_mp")) and
+        not CMfind(p,"howitzer_105mm_le_fh18_artillery_mp")
+end
+local function offer(p,k,bld)
+    local c=purchases[k]
+    if tx[k] or not V2Mask(p,k,c[2],c[3],c[4],c[5],c[6],delay[k]) or
+       c[1] and not CMgate(p,c[1]) then return end
+    local h=bld.hq_mp or bld.german_hq_mp
+    if not h or not V.ids[1] then return end
+    local a=V.own[V.ids[1]]
+    if k==8 or k==9 then
+        local ab=BP_GetAbilityBlueprint(c[8])
+        local q=CMhq(p)
+        if Player_HasAbility(p,ab) and Player_CanCastAbilityOnPosition(p,ab,q) then return {a=a,site=q,bp=ab} end
+    elseif k==10 then
+        for _,b in ipairs(V.enemies) do
+            if b.sq and b.armor and CMmark(p,b.sq,h,true) then return {a=a,b=b,h=h} end
+        end
+    elseif k==11 or k==13 or k==15 then
+        h=producer(p,k,bld)
+        if h then return {a=a,h=h,bp=BP_GetSquadBlueprint(c[7])} end
+    else
+        if k==14 and not batteryReady(p,bld) then return end
+        for _,id in ipairs(V.ids) do
+            local v=V.own[id]
+            if not book.locks[id] and not pending[id] and not reserved[id] and not v.busy and
+               (book.edge[id] or 0)<=V.now and not (orders[id] and orders[id].emergency) then
+                if k==22 then
+                    local q=aimGun(p,v)
+                    if q then return q end
+                elseif k==14 or k>=18 then
+                    if v.eng and not (k==14 and gun) then
+                        local q=site(p,v,k)
+                        if q then return q end
+                    end
+                elseif v.armor and (k==12 or k==17) then
+                    local legal,ab=CMrepair(p,v.sq,nil,true)
+                    if legal then return {a=v,bp=ab} end
+                elseif k==16 and v.hp>=.60 and not v.hit and (v.bp=="infantry_250_halftrack_mp" or v.bp=="panzer_iv_command_squad_mp" or v.bp=="panzer_iv_squad_mp") then
+                    local bp=BP_GetUpgradeBlueprint("vehicles_optics")
+                    if not Squad_HasUpgrade(v.sq,bp) and not Squad_IsUpgradingAny(v.sq) and World_IsInSupply(p,v.p)
+                       and not Entity_HasUpgrade(v.members[1],BP_GetUpgradeBlueprint("251_radio_lockout")) then
+                        -- Same frame as the native equipment decision. Wait
+                        -- before drawing, without cancelling a paid order.
+                        if not CM_DUAL and send("F")=="1" then
+                            trace("FAUST_HOLD",id,nil,"op=optics")
+                            return
+                        end
+                        return {a=v,bp=bp}
+                    end
+                end
+            end
+        end
+    end
+end
+local function launch(p,k,t)
+    local c=purchases[k]
+    local s=t.a.sq
+    V2Ticket={sid=t.a.id,k=k}
+    if k==10 then return CMmark(p,t.b.sq,t.h) end
+    if k==12 or k==17 then return CMrepair(p,s) end
+    if k>=18 and k<=21 then return mine.submit(s,t.kind,t.site) end
+    local lock=V2Cash.begin(p,"head"..k,c[3],c[4],c[5],c[6])
+    if not lock then return false end
+    if k==8 or k==9 or k==11 or k==13 or k==15 then
+        t.old={}
+        for _,q in ipairs(CMlist(p)) do t.old[Squad_GetGameID(q)]=true end
+        if c[8] then Command_PlayerPosAbility(p,p,t.site,t.bp,false)
+        else Command_EntityBuildSquad(p,CMeg(t.h),t.bp) end
+    elseif k==14 then
+        gun={placement={token=lock,builder=t.a.id,key="G2",start=V.now,bp="howitzer_105mm_le_fh18_mp",
+            money=lock.initial[1],fuel=lock.initial[3],pos=t.site,walk=dist(t.a.p,t.site),mp=400,fu=50},done={}}
+        Command_PlayerSquadConstructBuilding(p,CMsg(s),t.bp,t.site,t.face,false)
+        return true
+    elseif k==16 then Command_SquadUpgrade(p,CMsg(s),t.bp,false,false)
+    elseif k==22 then Command_SquadPosAbility(p,CMsg(s),t.b.p,t.bp,false,false)
+    else error("FATAL_V2_UNEXPECTED") end
+    local paid=lock.initial[1]-Player_GetResource(p,RT_Manpower)+lock.initial[2]-Player_GetResource(p,RT_Munition)+
+               lock.initial[3]-Player_GetResource(p,RT_Fuel)
+    local accepted=k==22 or paid>.01
+    V2Cash.close(lock,accepted)
+    if accepted and k==16 then V2WatchUpgrade(p,t.a.id,s,"optics",c[4],false) end
+    if accepted and k==15 then trucks=trucks+1 end
+    if accepted and k==13 then commanders=commanders+1 end
+    return accepted
+end
+-- A production bid is a short hold on competing manpower orders, never
+-- a transaction or a PPO opportunity. Only offer() at full price can draw.
+local bid
+local function wants(k)
+    local a=V.own[V.ids[1]]
+    return a and choose(k,a,nil,"preview",true)
+end
+local function holdProduction(lines,k,mp)
+    for i,line in ipairs(lines) do
+        local op,id,index=string.match(line,"^(%u+)|(%d+)|?(%d*)")
+        local spare=k==11 and ((index=="1" and mp>=620) or (index=="0" and mp>=550))
+        if op=="PROD" and not spare or op=="HQUPG" then lines[i]="" end
+    end
+end
+local function compete(p,bld,lines)
+    local mp,fu=Player_GetResource(p,RT_Manpower),Player_GetResource(p,RT_Fuel)
+    local cp=Player_GetResource(p,RT_Command)
+    local sov=side=="soviet"
+    if sov and not book.mediumSeen then
+        for _,v in pairs(V.own) do
+            if v.bp=="t_34_76_squad_mp" or v.bp=="t_34_85_squad_mp" then
+                book.mediumSeen=true break
+            end
+        end
+    end
+    local tank=sov and 11 or 13
+    local function ready(k)
+        local v=purchases[k]
+        return not tx[k] and V.now>=(delay[k] or 0) and cp>=v[2] and
+            V2Cash.available(p,0,0,0,v[6]) and CMgate(p,v[1])
+    end
+    local prod,tech=false,false
+    for _,line in ipairs(lines) do
+        local op=string.match(line,"^(%u+)|")
+        if op=="PROD" then prod=true end
+        if op=="PHASE" or op=="BUILD" then tech=true end
+    end
+    -- Don't park a funded first T-34/76 order behind a 135+45 s bid for
+    -- a T-34/85. The latter is still available immediately at full price.
+    if sov and not book.mediumSeen and bld.tank_depot_mp and (mp<380 or fu<130) then
+        for _,line in ipairs(lines) do
+            if string.match(line,"^PROD|%d+|10$") then
+                if bid then CMlog("FIRST_MEDIUM_RELEASE "..CMv(p)) end
+                bid=nil
+                return
+            end
+        end
+    end
+    -- CP=9 is a saving policy, not a fabricated unlock on the 0-CP marker.
+    local armor=fu>=(sov and 90 or 100) and (not sov or cp>=9 or fu>=130) and
+        ready(tank) and producer(p,tank,bld)
+    local savingDepot=sov and not book.mediumSeen and V.now>=450 and fu>=55
+    local infantry=sov and not armor and not savingDepot and not (bld.tank_depot_mp and fu>=70) and
+        (ready(8) or ready(9))
+    local k=armor and tank or infantry and (ready(8) and 8 or 9)
+    -- A lost fuel point can move the ETA just beyond the original budget.
+    -- Allow one bounded extension near the finish, never restart the clock.
+    if bid and k==11 and bid.k==k and V.now>=bid.expires and not bid.extended and
+       mp>=380 and fu>=120 and fu+45*Player_GetResourceRate(p,RT_Fuel)>=130 then
+        bid.expires=bid.expires+45
+        bid.extended=true
+    end
+    if bid and bid.optionEnd and mp<360 then bid=nil delay[13]=V.now+30 return end
+    if bid and (bid.k~=k or V.now>=bid.expires or tech) then
+        if V.now>=bid.expires then
+            delay[bid.k]=V.now+60
+            if bid.k==8 then delay[9]=delay[8] end
+            k=nil
+        end
+        bid=nil
+    end
+    if not k or tech or not V.ids[1] then return end
+    local c=purchases[k]
+    if mp>=c[3] and fu>=c[5] then
+        -- A fully funded command P4 bid can instead buy a battery. Give
+        -- this existing bid at most 16s for its last 40 MP. Never initiate
+        -- a new hold, and never substitute for a first/sole replacement tank.
+        if k==13 and bid and bid.k==13 and cp>=8 and batteryReady(p,bld,360) and
+           CMgate(p,purchases[14][1]) and not V.danger(V.home) and
+           mp+16*Player_GetResourceRate(p,RT_Manpower)>=400 and wants(14) then
+            if mp>=400 then
+                bid=nil
+                return 14
+            end
+            if not bid.optionEnd then
+                bid.optionEnd=math.min(bid.expires,V.now+16)
+                CMlog("BATTERY_OPTION "..CMv(p).." untilTime="..bid.optionEnd)
+            end
+            if V.now<bid.optionEnd then
+                holdProduction(lines,k,mp)
+                return
+            end
+        end
+        bid=nil
+        return k
+    end
+    if not bid and (prod or armor and mp>=260) and mp>=220 and
+       (wants(k) or k==8 and ready(9) and wants(9)) and
+       (armor or Player_GetCurrentPopulation(p,CT_Personnel)>=25) then
+        local limit=k==13 and 55 or armor and 135 or 36
+        if fu+limit*Player_GetResourceRate(p,RT_Fuel)>=c[5] and
+           mp+limit*Player_GetResourceRate(p,RT_Manpower)>=c[3] then
+            bid={k=k,expires=V.now+limit}
+            CMlog("SAVE k="..k.." "..CMv(p).." untilTime="..bid.expires)
+        end
+    end
+    if bid then
+        -- Leave tech, combat abilities and depleted squads alone. Even while
+        -- saving fuel, allow spare MP for normal infantry above the reserve.
+        holdProduction(lines,k,mp)
+    end
+end
+local function decidePaid(p,k,t)
+    local r=choose(k,t.a,t.b,"paid")
+    local retry=({[8]=100,[9]=100,[11]=75,[13]=90,[14]=90,[15]=60,[16]=30,
+                  [18]=24,[19]=30,[20]=24,[21]=30})[k] or 4.5
+    delay[k]=V.now+retry
+    if k==8 or k==9 or k==11 or k==13 then
+        CMlog("BID k="..k.." "..CMv(p).." id="..r.id.." act="..r.act)
+    end
+    if r.act==0 then return false end
+    t.r,t.hp,t.time=r,t.a.hp,V.now
+    tx[k]=t
+    CMlog("PURCHASE k="..k.." "..CMv(p).." sid="..r.sid)
+    local sent=launch(p,k,t)
+    V2Ticket=nil
+    CMlog("BALANCE k="..k.." "..CMv(p).." sid="..r.sid)
+    result(r,sent and 1 or 3,"paid_dispatch")
+    if not sent then tx[k]=nil return true end
+    if purchases[k][9] then delay[k]=math.max(delay[k],V.now+purchases[k][9]) end
+    if k==12 or k==14 or k==17 or k>=18 then
+        book.locks[r.sid]=t
+        forget(r.sid)
+    end
+    return true
+end
+local function surplus(p,k,bld)
+    if k==14 then
+        return batteryReady(p,bld)
+    end
+    if k~=15 then return true end
+    -- Reserve another P4 plus any unpaid phase. No pre-medium fuel drain.
+    return (bld.hintere_panzerwerk_mp or bld.schweres_kriegswerk_mp) and
+        Player_GetResource(p,RT_Fuel)>=purchases[k][5]+120+(bld.schweres_kriegswerk_mp and 0 or 35) and
+        (CMfind(p,"panzer_iv_squad_mp") or CMfind(p,"panzer_iv_command_squad_mp"))
+end
+local function paidPlan(lines)
+    local p=V.player
+    for _,k in ipairs({12,17}) do
+        local t=tx[k]
+        local a=t and V.own[t.r.sid]
+        if t and t.handoff and a then
+            local complete=full(a)
+            settlePaid(k,complete and a.hp>t.hp,complete and "full" or "handoff")
+            if not complete and not lethal(a) then
+                local dest=spot(a) or a.p
+                commit(a,findEngineer(a,dest),dest,false)
+            end
+        end
+    end
+    if CM_DUAL or not CM_CLEAN or not V2Cash.available(p) then return end
+    if not mine then mine=CMMines(p,book.q) end
+    local bld=book.st.v2Buildings
+    local priority=compete(p,bld,lines)
+    if priority then
+        local t=offer(p,priority,bld)
+        if priority==14 then
+            if t then
+                CMlog("GUN_SITE "..CMv(p).." sid="..t.a.id.." walk="..dist(t.a.p,t.site))
+            else
+                -- No builder, no legal site or lost prerequisite. Release the
+                -- alternative immediately and retain the original legal draw.
+                delay[14]=V.now+6
+                priority=13
+                t=offer(p,13,bld)
+            end
+        end
+        if t and decidePaid(p,priority,t) then return end
+        -- At 360 MP let a declined Guard bid pass directly to the 340 MP
+        -- mortar, before a base production order can consume this balance.
+        if priority==8 then
+            t=offer(p,9,bld)
+            if t then decidePaid(p,9,t) end
+        end
+        if priority~=13 then return end
+    end
+    -- A declined armor draw may leave a genuine surplus. Never hold a
+    -- competing tank, research or construction order for a gun or its site.
+    local production=false
+    for _,line in ipairs(lines) do
+        if line:match("^PROD|") or line:match("^PHASE|") or line:match("^BUILD|") then production=true break end
+    end
+    for i=1,15 do
+        local k=8+(cursorPaid+i-1)%15
+        if k~=8 and k~=9 and k~=11 and k~=13 and (not bid or k~=14 and k~=15) and
+           (k~=14 or not production) and
+           ((side=="soviet" and (k<=12 or k==18 or k==19)) or
+            (side=="german" and (k>=13 and k<=17 or k>=20))) and
+           V.now>=(delay[k] or 0) and surplus(p,k,bld) then
+            local t=offer(p,k,bld)
+            if t then
+                if k==14 then CMlog("GUN_SITE "..CMv(p).." sid="..t.a.id.." walk="..dist(t.a.p,t.site)) end
+                cursorPaid=k-7
+                decidePaid(p,k,t)
+                return
+            end
+            -- Don't repeat a failed 12-position engineering search every frame.
+            if k==14 and V2Mask(p,14,8,400,0,50,13,delay[k]) then delay[k]=V.now+6
+            elseif k>=18 and k<=21 then delay[k]=V.now+1.5 end
+        end
+    end
+end
+function V2Event(c,b,target)
+    for k,t in pairs(tx) do
+        if c and b and ((k==10 and short(b)=="mark_vehicle" and scartype(c)==ST_ENTITY and
+            Entity_GetGameID(c)==Entity_GetGameID(t.h) and target and Squad_GetGameID(target)==t.r.target) or
+            (k==22 and short(b)==short(t.bp) and
+             (scartype(c)==ST_ENTITY and Entity_GetGameID(c)==t.eid or scartype(c)==ST_SQUAD and Squad_GetGameID(c)==t.r.sid))) then
+            t.executed=true
+        end
+    end
+end
+local function financialTick(now)
+    local p=CMown
+    V2NativeTick(now)
+    CMpair(now)
+    if side=="soviet" then CMmarkPoll(p,now) end
+    if mine then
+        local state,out=mine.tick(false)
+        if state then
+            local k=({tm35=18,demo=19,teller=20,field=21})[out.kind]
+            settlePaid(k,state=="built",state.." eid="..tostring(out.eid))
+            if state=="built" then
+                deployed[out.eid]={k=k,children=out.seen}
+                if k==19 then charges[out.eid]=true end
+            end
+        end
+        for id in pairs(charges) do
+            if not Entity_IsValid(id) then
+                if shots[id] then trace("CHARGE_GONE",id,nil,"at="..now) end
+                charges[id]=nil
+            elseif not shots[id] and mine.detonate(id) then shots[id]=now end
+        end
+    end
+    if gun then
+        if gun.placement then
+            CMsettle(p,gun,now)
+            if gun.noSite then settlePaid(14,false,"no_foundation") gun=nil end
+        else
+            local e,s=battery(p,nil,gun.battery)
+            if gun.refund then
+                gunCancel(p,gun,now,s,e)
+                if gun.cancelled then V2Cash.close(gun.cancelToken) settlePaid(14,false,"cancelled") gun=nil end
+            elseif not e or Entity_GetGameID(e)~=gun.gun then settlePaid(14,false,"lost") gun=nil
+            elseif Entity_GetBuildingProgress(e)>=1 and Entity_HasUpgrade(e,BP_GetUpgradeBlueprint("howitzer_built")) then
+                batteries=batteries+1
+                settlePaid(14,true,"built eid="..gun.gun)
+                gun=nil
+            elseif Entity_GetBuildingProgress(e)~=(gun.progress or -1) then
+                gun.progress=Entity_GetBuildingProgress(e)
+                gun.changed=now
+            elseif now-gun.changed>12 and gun.crewCost.manual and gun.progress<1 then
+                gun.cancelToken=V2Cash.begin(p,"lefh_refund")
+                if gun.cancelToken then gunCancel(p,gun,now,s,e) end
+            end
+        end
+    end
+    for k,t in pairs(tx) do
+        local age=now-t.time
+        if t.old then
+            for _,s in ipairs(CMlist(p)) do
+                local id=Squad_GetGameID(s)
+                if not t.old[id] and short(Squad_GetBlueprint(s))==purchases[k][7] then
+                    settlePaid(k,true,"spawn sid="..id)
+                    break
+                end
+            end
+        elseif k==10 and t.executed and not markState(p).pending then settlePaid(k,true,"marked_and_paid")
+        elseif k==12 or k==17 or k==16 then
+            local s=CMfind(p,t.r.sid)
+            if not s then settlePaid(k,false,"vehicle_lost")
+            elseif k==16 then
+                if Squad_HasUpgrade(s,t.bp) then settlePaid(k,true,"optics_installed") end
+            elseif Squad_GetHealthPercentage(s)>t.hp and Squad_GetHealthPercentage(s)>=.995 and not Squad_HasAnyCritical(s) then
+                settlePaid(k,true,"full")
+            elseif age>3 and Squad_IsUnderAttack(s,1) and Squad_GetHealthPercentage(s)<=.20 then
+                settlePaid(k,false,"lethal")
+            elseif age>=25 and not Squad_IsDoingAbility(s,t.bp) then
+                -- Hand a still-damaged vehicle to an engineer without releasing it.
+                t.handoff=true
+            end
+        elseif k==22 and t.executed then settlePaid(k,true,"barrage_event") end
+        if tx[k] and k~=12 and k~=17 and k~=14 and not t.kind and age>90 then settlePaid(k,false,"not_confirmed") end
+    end
+end

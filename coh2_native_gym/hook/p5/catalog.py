@@ -10,7 +10,7 @@ AUDIT = P5.parents[1]/'multi_faction_team_audit'
 def role(name, vehicle):
     def has(*terms):
         return any(t in name for t in terms)
-    if has('plane','typhoon','p_47_','il-2_','stuka_','heinkel'):
+    if name=='p47_rockets' or has('plane','typhoon','p_47_','il-2_','stuka_','heinkel'):
         return 'air',-1
     if has('ui_fake','invisi_','glider_','brit_forward_hq','forward_observation','sws_halftrack',
            'wc51_ambulance','searchlight','opel_blitz','zis_6_','brit_medic','usf_medic'):
@@ -39,6 +39,7 @@ def read(group):
 
 def rows():
     extra = {'flak_emplacement_base','flak_emplacement','paratroopers_plane_paras','cargo_plane',
+             'paratroopers_plane_atgun','paratroopers_plane_hmg','p47_rockets',
              'stuka_incendiary_bomb_squad','cargo_plane_supply_drop'}
     attached = set()
     for r in read('squads'):

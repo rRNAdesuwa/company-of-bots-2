@@ -1,0 +1,212 @@
+-- Short cadence never calls Gym_Step. One pair transition can re-open an
+-- otherwise protected order. No stored enemy handle survives loss of sight.
+local tracks,proofs,seen,lastFinish={},{},{},{}
+book.edge={}
+local function attackRead(now)
+    for sid,r in pairs(proofs) do
+        local a=V.own[sid]
+        if not a or not TTC2_Read(Squad_IsValid,sid) or now-r.start>4 then
+            result(r,5,"attack_unconfirmed")
+            proofs[sid]=nil
+        else
+            local active=TTC2_Read(Squad_GetActiveCommand,a.sq)
+            local visible=false
+            for _,b in ipairs(V.enemies) do
+                if b.id==r.target and b.sq and TTC2_Read(Squad_IsValid,b.id) and
+                    TTC2_Read(Player_CanSeeSquad,book.p,b.sq,ANY) then visible=true break end
+            end
+            local aimed=visible and TTC2_Read(targets,a.sq,r.target)
+            if not r.changed and active~=nil and active~=r.before then
+                r.changed=now
+                trace("CHANGE",sid,nil,"at="..now.." beforeCapture="..bit(r.before==SQUADSTATEID_Capture).." afterCapture="..bit(active==SQUADSTATEID_Capture).." id="..r.id)
+            end
+            if aimed and TTC2_Read(Squad_IsAttacking,a.sq,.25) then
+                result(r,2,"target_active")
+                trace("ATTACK_READ",sid,nil,"at="..now.." target="..r.target.." id="..r.id.." changed="..bit(r.changed))
+                proofs[sid]=nil
+            end
+        end
+    end
+end
+local function criticalTarget(a,b)
+    local g=gunsV2[a.bp]
+    return g and b.armor and (b.hp<=.30 or b.life<=g[3])
+end
+local function travel(sid,active)
+    if active==SQUADSTATEID_Capture then return "CAP" end
+    local prev=previous[sid]
+    if active==SQUADSTATEID_AttackMove and prev and prev.op=="AMOVE" then return "AMOVE" end
+    if active==SQUADSTATEID_Move and prev and (prev.op=="MOVE" or prev.op=="CAP" or prev.op=="AMOVE") then
+        return prev.op
+    end
+end
+local function engage(a,b,now,finishing,edge)
+    local sid=a.id
+    local old=pending[sid]
+    local task=travel(sid,a.active)
+    if finishing then
+        local last=lastFinish[sid]
+        if proofs[sid] or last and last.enemy==b.id and now<last.untilTime then return false end
+        if TTC2_Read(targets,a.sq,b.id) and TTC2_Read(Squad_IsAttacking,a.sq,.25) then return false end
+        -- Don't send a damaged vehicle back through the line to pursue a
+        -- multi-shot target while disengaging.
+        local gun=gunsV2[a.bp]
+        if a.hp<.45 and a.hit and (not gun or b.life>gun[3] or dist(a.p,b.p)>32) then return false end
+    end
+    if not finishing and (not task or not edge or old or proofs[sid] or (book.edge[sid] or 0)>now) then return false end
+    if a.busy or book.locks[sid] or reserved[sid] or old and old.act>=4 or lethal(a) or
+       book.st.pending_build and book.st.pending_build.sid==sid then
+        return false
+    end
+    -- Direct attack may chase. Let the range/arc and cover alternatives
+    -- arbitrate before a close-range opponent or a deployed MG can pull us in.
+    if not finishing and a.inf and not a.team and
+       ((b.smg or b.flame) and not (a.smg or a.flame) and dist(a.p,b.p)<24 or
+        b.arcs or V.sector and V.sector(a.p)) then return false end
+    -- Interrupting CAP discards the travelling order. Only fight an
+    -- immediate obstacle. Do not chase a passing scout off the flag.
+    if not finishing and task=="CAP" and a.inf and not a.team then
+        local d=dist(a.p,b.p)
+        if b.armor and not a.at or a.hp<.46 or a.n<=2 or a.eng and not a.hit or
+           d>(a.eng and 11 or 23) or
+           d>8 and (not a.hit or TTC2_Read(Squad_IsCapturingStrategicPoint,a.sq)) then return false end
+    end
+    local reversing=old and old.act==1
+    local r=choose(finishing and 24 or 23,a,b,finishing and "finish" or "contact")
+    if finishing then lastFinish[sid]={enemy=b.id,untilTime=now+7.5} end
+    r.before=a.active
+    local op="KEEP"
+    -- A declined interruption must leave the issued task, attribution,
+    -- native history and next macro step intact.
+    if r.act>0 then
+        if proofs[sid] then result(proofs[sid],5,"new_contact") proofs[sid]=nil end
+        if old then release(old,5,"contact_reconsidered") end
+        forget(sid)
+        book.edge[sid]=now+1.51
+    end
+    if r.act>0 then
+        local target=group(b.sq,"visible")
+        Cmd_Attack(group(a.sq),target,false,false)
+        op="ATK"
+        result(r,1,"direct_attack")
+        proofs[sid]=r
+    end
+    trace(finishing and "FINISH" or "CONTACT",sid,nil,string.format(
+        "at=%.3f id=%d bp=%s target=%d d=%.2f hp=%.5f life=%.2f cap=%d reverse=%d op=%s task=%s edge=%s",
+        now,r.id,a.bp,b.id,dist(a.p,b.p),b.hp,b.life,bit(task=="CAP"),bit(reversing),op,task or "-",edge or "finish"))
+    return true
+end
+local subscribed={}
+-- Consume edges even during a cooldown or an ineligible order. A persistent
+-- firefight, a hit, a new CAP on the same point and HP changes never rearm it.
+local function transition(t,now,d,fresh)
+    local close=d<=(t.close and 12 or 8)
+    local entered=close and not t.close
+    t.close=close
+    local first=fresh and d<=35 and now>=(t.quiet or 0)
+    if d<=35 then t.quiet=now+4 end
+    if now>=(t.next or 0) then
+        if entered then return "close" end
+        if first then return "sight" end
+    end
+end
+local function scan(now)
+    if not book.ready then return end
+    attackRead(now)
+    local g=Player_GetSquads(book.q)
+    local enemies={}
+    for i=1,SGroup_CountSpawned(g) do
+        local s=SGroup_GetSpawnedSquadAt(g,i)
+        if Player_CanSeeSquad(book.p,s,ANY) then
+            local p=Squad_GetPosition(s)
+            if Player_CanSeePosition(book.p,p) then
+                local id=Squad_GetGameID(s)
+                enemies[#enemies+1]={sq=s,p=p,id=id,fresh=not seen[id] or now-seen[id]>=5}
+                seen[id]=now
+            end
+        end
+    end
+    for _,sid in ipairs(V.ids) do
+        local ref=V.own[sid]
+        if gunsV2[ref.bp] and not subscribed[sid] and TTC2_Spawned(ref.members[1]) then
+            local other=pcall(Rule_AddEntityEvent,V2Projectile,ref.members[1],GE_ProjectileFired)
+            if CM_DUAL then emit("V2_FIRE_BIND id="..sid.." shot="..tostring(other)) end
+            subscribed[sid]=other
+        end
+        if (ref.inf or ref.armor) and TTC2_Read(Squad_IsValid,sid) and
+           Player_GetID(Squad_GetPlayerOwner(ref.sq))==Player_GetID(book.p) then
+            local p=Squad_GetPosition(ref.sq)
+            local t=tracks[sid] or {}
+            tracks[sid]=t
+            local nearest,d=nil,999
+            local reversing=ref.armor and pending[sid] and pending[sid].act==1
+            local finish
+            for _,f in ipairs(enemies) do
+                local gap=dist(p,f.p)
+                if gap<d then nearest,d=f,gap end
+                if reversing and gap<=(ref.bp=="stug_iii_squad_mp" and 50 or 40) and Squad_HasVehicle(f.sq) then
+                    local b=TTC2_Read(V.inspect,book.p,f.sq,true)
+                    if b and criticalTarget(ref,b) and (not finish or b.life<finish.life) then finish=b end
+                end
+            end
+            local edge=transition(t,now,d,nearest and nearest.fresh)
+            if finish or edge and not ref.busy and not (book.locks[sid] or pending[sid] or proofs[sid]) and
+               travel(sid,TTC2_Read(Squad_GetActiveCommand,ref.sq)) then
+                local a=TTC2_Read(V.inspect,book.p,ref.sq,false)
+                local b=finish or TTC2_Read(V.inspect,book.p,nearest.sq,true)
+                if a and b and b.hp and b.hp>0 and #b.members>0 then
+                    a.range=dist(a.p,b.p)
+                    if engage(a,b,now,finish~=nil,edge) and not finish then t.next=now+12 end
+                end
+            end
+        end
+    end
+end
+-- Bind solely to a projectile launched by our live, identified tank.
+-- Machine gun activity and a successful targeting call never reset this timer.
+local function shot(shell,shooter)
+    if not shell or not shooter or scartype(shell)~=ST_ENTITY or scartype(shooter)~=ST_ENTITY then return end
+    if Player_GetID(Entity_GetPlayerOwner(shooter))~=Player_GetID(book.p) then return end
+    local eid=Entity_GetGameID(shooter)
+    local name=short(Entity_GetBlueprint(shell))
+    for _,id in ipairs(V.ids) do
+        local a=V.own[id]
+        local spec=gunsV2[a.bp]
+        if spec and spec[1]==name and Entity_GetGameID(a.members[1])==eid then
+            book.shots[id]=World_GetGameTime()
+            trace("SHOT",id,nil,"at="..book.shots[id].." eid="..eid.." bp="..name.." reload="..spec[2])
+            return
+        end
+    end
+end
+function V2Projectile(shell,shooter,target)
+    if book.ready then pcall(shot,shell,shooter) end
+end
+local function finishChoice(lines)
+    for _,sid in ipairs(V.ids) do
+        local a=V.own[sid]
+        local row=orders[sid]
+        local old=pending[sid]
+        if a.armor and not book.locks[sid] and not lethal(a) and not a.busy and
+           (book.edge[sid] or 0)<=V.now and (not old or old.act==1) then
+            local pick
+            for _,b in ipairs(V.enemies) do
+                if b.sq and criticalTarget(a,b) and dist(a.p,b.p)<=(a.bp=="stug_iii_squad_mp" and 50 or 40)
+                    then
+                    if TTC2_Read(targets,a.sq,b.id) then pick=b break end
+                    if not pick or b.life<pick.life then pick=b end
+                end
+            end
+            if pick and (book["finish"..sid] or 0)<=V.now then
+                book["finish"..sid]=V.now+4.5
+                if engage(a,pick,V.now,true) and row and (book.edge[sid] or 0)>V.now then
+                    for _,i in ipairs(row.indices) do lines[i]="" end
+                end
+            elseif not pick and old and row and row.f[1]=="ATK" then
+                release(old,5,"attack_replaces_reverse")
+                book.edge[sid]=V.now -- no second reverse vote on this frame
+                a.attackChosen=true
+            end
+        end
+    end
+end

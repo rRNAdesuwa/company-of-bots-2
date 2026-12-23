@@ -1,0 +1,215 @@
+-- SCRIPTED ONLY. One private world per action. No inputs to the model or PPO.
+local player,opponent,branch,actor,sid,started,selected,sequence,home
+local enemies,points={},{}
+local cons="conscript_squad_mp"
+local maxim="m1910_maxim_heavy_machine_gun_squad_mp"
+local function pos(x,z) return World_Pos(x,0,z) end
+local function short(bp)
+    if not bp then return "" end
+    local name=string.lower(BP_GetName(bp) or "")
+    return (string.gsub(string.match(name,"([^/\\]+)$") or name,"%.rgd$",""))
+end
+local function split(s,sep)
+    local out={}
+    for item in string.gmatch(s,"[^"..sep.."]+") do out[#out+1]=item end
+    return out
+end
+-- Each fixture uses each blueprint once. Retry a partially spawned group
+-- on the next step without creating a second copy of the squad.
+local staged={}
+local function spawn(owner,bp,x,z,dx)
+    local p,face=pos(x,z),pos(x+dx,z)
+    local g=staged[bp]
+    if not g then
+        sequence=sequence+1
+        g=SGroup_CreateIfNotFound("__ttc2_fixture_"..sequence)
+        SGroup_Clear(g)
+        Util_CreateSquads(owner,g,BP_GetSquadBlueprint(bp),p,nil,1,nil,false,nil,nil,face)
+        staged[bp]=g
+    end
+    local sq=TTC2_Read(SGroup_GetSpawnedSquadAt,g,1)
+    local members=TTC2_Read(TTC2_Members,sq)
+    if members and pcall(Squad_SetPosition,sq,p,face) and pcall(Cmd_Stop,g) then return sq,g,members end
+end
+local function force(msg)
+    local f=split(msg,"|")
+    if f[2]~="D" then return "OK" end
+    sequence=sequence+1
+    local act=0
+    if tonumber(f[3])==sid and math.floor(tonumber(f[4])/2^probeAction)%2==1 and not selected then
+        selected,act=sequence,probeAction
+    end
+    return sequence.."|"..act.."|script"
+end
+local done=false
+local function log(s)
+    Gym_Log(s)
+    if selected and string.find(s,"TTC2_READ ",1,true) and string.find(s," id="..selected.." ",1,true)
+       and (string.find(s," status=2 ",1,true) or string.find(s," status=5 ",1,true)
+         or string.find(s," status=3 ",1,true)) then done=true end
+end
+local function roster()
+    local ours={}
+    TTC2_Squads(Player_GetSquads(player),function(s)
+        if Squad_Count(s)>0 then ours[Squad_GetGameID(s)]=s end
+    end)
+    return ours
+end
+-- Across the Rhine has light field fences around the old spawn. Start on the
+-- home side of existing stone walls / sandbags, outside the cover itself.
+-- These are staging anchors only. The normal search must supply the destination.
+local anchors={{61.6,92.24},{-38.27,95.86},{-2.22,92.63},{-38.56,-91.83},{6.17,-76.56},{39.11,-121.92}}
+local function approach(n)
+    local q=anchors[n%#anchors+1]
+    local x,z=branch.view.unit(pos(q[1],q[2]),home)
+    local d=4.8-.45*(math.floor(n/#anchors)%3)
+    return q[1]+x*d,q[2]+z*d
+end
+local function placeCoverOpponent(x,z)
+    local dx,dz=branch.view.unit(home,pos(x,z))
+    local foe=spawn(opponent,"grenadier_squad_mp",x+20*dx,z+20*dz,-10*dx)
+    local id=foe and TTC2_Read(Squad_GetGameID,foe)
+    if not id or not pcall(Squad_SetInvulnerable,foe,true,130) then return false end
+    enemies={[id]=foe}
+    return true
+end
+local function fixture()
+    local k=probeAction
+    local x,z=120,-97
+    if k==3 then x,z=approach(0) end
+    if k==4 then
+        local g=EGroup_CreateIfNotFound("__fixture_points")
+        EGroup_Clear(g); World_GetStrategyPoints(g,true)
+        local best,point,id,q=math.huge
+        TTC2_Entities(g,function(e)
+            if Entity_IsStrategicPoint(e) and Entity_IsValid(Entity_GetGameID(e)) then
+                local pos,eid=Entity_GetPosition(e),Entity_GetGameID(e)
+                local d=(pos.x-x)^2+(pos.z-z)^2
+                if branch.view.dist(pos,home)>40 and (d<best or (d==best and eid<id)) then
+                    best,point,id,q=d,e,eid,pos
+                end
+            end
+        end)
+        if not point then
+            if World_GetGameTime()-started<6 then return end
+            error("no eligible strategic point, spawned="..tostring(TTC2_Read(EGroup_CountSpawned,g)))
+        end
+        if not pcall(Entity_InstantCaptureStrategicPoint,point,player) then return end
+        points[id]=point
+        Gym_Log(string.format("TTC2_POINT id=%d x=%.2f z=%.2f distance=%.2f",id,q.x,q.z,math.sqrt(best)))
+        x,z=q.x,q.z+8
+    end
+    if k==6 then x,z=68,-97 end
+    local a=spawn(player,(k==1 or k==6) and "t_34_76_squad_mp" or cons,x,z,10)
+    sid=a and TTC2_Read(Squad_GetGameID,a)
+    if not sid then return end
+    if k==1 or k==2 then
+        local foe=spawn(opponent,k==1 and "panzer_iv_squad_mp" or "pioneer_squad_mp",x+(k==1 and 14 or 10),z,-10)
+        if k==1 and not pcall(Squad_SetHealth,a,.70) then return end
+        local id=foe and TTC2_Read(Squad_GetGameID,foe)
+        if not id or not pcall(Squad_SetInvulnerable,a,true,40) or not pcall(Squad_SetInvulnerable,foe,true,40) then return end
+        enemies[id]=foe
+    elseif k==3 then
+        if not placeCoverOpponent(x,z) or not pcall(Squad_SetInvulnerable,a,true,130) then return end
+    elseif k==5 or k==7 then
+        local b,g,members=spawn(player,maxim,x+6,z,10)
+        if not b then return end
+        if k==5 then
+            if not pcall(Cmd_AbandonTeamWeapon,g,true,false) then return end
+        else
+            local killed=false
+            for _,member in ipairs(members) do
+                if not TTC2_Spawned(member) then return end
+                local ok,sync=pcall(Entity_IsSyncWeapon,member)
+                if ok and not sync then
+                    killed=pcall(Entity_Kill,member)
+                    break
+                end
+            end
+            if not killed then return end
+        end
+    elseif k==6 then
+        if not pcall(Squad_SetHealth,a,.57) or not spawn(player,"combat_engineer_squad_mp",x+28,z+5,10) then return end
+    end
+    actor=a
+    Gym_Log("TTC2_FIXTURE act="..k.." sid="..sid.." scripted=1")
+end
+local lastTry,attempt=0,0
+local function step()
+    local t=World_GetGameTime()
+    if done or t-started>130 then
+        Rule_RemoveMe()
+        Gym_Log("PROBE_DONE act="..probeAction.." selected="..tostring(selected))
+        return
+    end
+    if t-started<3 then return end
+    if not actor then fixture(); return end
+    if not selected and (probeAction==3 or (probeAction==4 and t>37)) and t-lastTry>5 then
+        lastTry,attempt=t,attempt+1
+        local x,z
+        if probeAction==3 then
+            x,z=approach(attempt)
+            if not placeCoverOpponent(x,z) then return end
+        else
+            local id,e=next(points)
+            local p=TTC2_PointPosition(e,id)
+            if not p then return end
+            local radius=attempt%2==1 and 8 or 11
+            x,z=p.x+radius*math.sin(attempt),p.z+radius*math.cos(attempt)
+        end
+        if TTC2_Read(TTC2_Members,actor) then pcall(Squad_SetPosition,actor,pos(x,z),pos(x+15,z)) end
+        return
+    end
+    branch.observe(player,opponent,roster(),enemies,points,home,{})
+    local a=branch.view.own[sid]
+    if not a and not selected then return end
+    -- Deliberately try to overwrite on the next 1.5 s tick. A protected move is never sent.
+    local raw=probeAction==1 and ("MOVE|"..sid..(selected and "|140|-97;" or "|100|-97;")) or ""
+    if probeAction==3 and not selected then
+        local q=a.p
+        raw=string.format("AMOVE|%d|%.2f|%.2f;",sid,q.x+5,q.z)
+    end
+    local orders=branch.plan(raw)
+    if not selected and (probeAction==3 or probeAction==4) then
+        local c=a.search
+        local state=not c and "skipped" or c.empty and "empty" or c.heavy and "side_rejected"
+                    or c.found and "no_legal_wall" or "no_result"
+        Gym_Log(string.format("TTC2_SCAN t=%.3f sid=%d x=%.2f z=%.2f cover=%d search=%s idle=%d progress=%.3f",
+            t,sid,a.p.x,a.p.z,a.cover,state,branch.view.bit(a.active==SQUADSTATEID_Idle),
+            branch.view.progress[next(points)] or -1))
+    end
+    for _,line in ipairs(split(orders,";")) do
+        local f=split(line,"|")
+        if f[1]=="TTC2" then
+            local ok=branch.execute(f)
+            branch.dispatched(f,ok)
+        elseif f[1]=="MOVE" and not done then
+            error("unprotected reverse")
+        end
+    end
+end
+function TTC2_ProbeTick()
+    local ok,err=pcall(step)
+    if not ok then Rule_RemoveMe(); Gym_Log("PROBE_ERROR "..tostring(err)) end
+end
+function Gym_Init()
+    for i=1,World_GetPlayerCount() do
+        local p=World_GetPlayerAt(i)
+        AI_Enable(p,false)
+        if AI_IsEnabled(p)~=false then error("script requires AI off") end
+        if PromoterCapability_NormalizeRace(Player_GetRaceName(p))=="soviet" then player=p else opponent=p end
+    end
+    if not player or not opponent or World_GetPlayerCount()~=2 then error("wrong roster") end
+    home=TTC2_Entities(Player_GetEntities(player),function(e)
+        if short(Entity_GetBlueprint(e))=="hq_mp" then return Entity_GetPosition(e) end
+    end)
+    if not home then error("missing HQ") end
+    Gym_Log("TTC2_SCRIPT AI=false,false")
+    sequence,started=0,World_GetGameTime()
+    lastTry=started
+    branch=Gym_TTC2("soviet",short,log,split,function(sq)
+        return BP_GetAbilityBlueprint("soviet_repair_ability_mp")
+    end,force)
+    fixture()
+    Rule_AddInterval(TTC2_ProbeTick,1.5,1000)
+end

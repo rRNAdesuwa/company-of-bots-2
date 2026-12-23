@@ -243,6 +243,31 @@ def test_lua_no_credit_for_ally():
     assert l.GYM_STATE.captures==1
 
 
+def test_missing_visible_blueprint_logged_once_without_inventing_role():
+    l=lua_seat().globals()
+    l.bind()
+    l.target.bp='unknown_squad'
+    l.target.visible=False
+    l.scan(1006)
+    assert l.GYM_STATE.unknown==0
+    l.target.visible=True
+    for _ in range(2):
+        assert len(l.scan(1006)[1])==0
+    assert l.GYM_STATE.unknown==2
+    assert [s for s in l.msgs.values() if s.startswith('P5_UNKNOWN')]==[
+        'P5_UNKNOWN frame=1 pid=1000 sid=3 bp=unknown_squad']
+
+
+def test_aef_aircraft_do_not_create_ground_targets_or_unknowns():
+    l=lua_seat().globals()
+    l.bind()
+    for bp in ('paratroopers_plane_atgun','paratroopers_plane_hmg','p47_rockets'):
+        l.target.bp=bp
+        assert l.P5_SBP[bp].kind=='air' and l.P5_SBP[bp].role==-1
+        assert len(l.scan(1006)[1])==0 and not l.can('ATK',1,3)
+    assert l.GYM_STATE.unknown==0
+
+
 def test_scar_and_native_bounds(tmp_path):
     subprocess.run([ppo.BUILD/'Release/p5_protocol_test.exe'],check=True)
     path=tmp_path/'test.scar'
@@ -251,6 +276,62 @@ def test_scar_and_native_bounds(tmp_path):
     assert 'AI_Enable(' not in data and 'AI_SetDifficulty' not in data and 'CommandBridge_Poll' not in data
     assert 'Gym_FindHqPos(opp_p)' not in data and path.stat().st_size<1000000
     LuaRuntime().execute('assert(loadstring(...))',data)
+
+
+def cross6():
+    return ro.make('rollout-2-german-cross-6',('german','aef'),'lost_glider',384067274110259022)
+
+
+def test_p5_german_t4_placement_and_receipts(tmp_path):
+    path=tmp_path/'lost_glider.scar'
+    scar.build(path,cross6())
+    src=path.read_text('utf8')
+    # Run the generated executor with a stubbed placement query and construction API.
+    lua=lua_seat()
+    lua.execute(src[src.index('GYM_BLDGS = {'):src.index('local function CheckEnd()')]+'''
+        return st,Gym_ExecCommands
+    end
+    function World_GetGameTime() return 1789.4 end
+    function World_Pos(x,y,z) return {x=x,z=z} end
+    function SGroup_CreateIfNotFound() return {} end
+    EGroup_CreateIfNotFound=SGroup_CreateIfNotFound
+    function SGroup_Clear() end
+    function SGroup_Add(g,s) g[1]=s end
+    function BP_GetEntityBlueprint(bp) return bp end
+    function Player_GetResource() return 400 end
+    function Player_AddResource(p,r,delta) spent=spent-delta end
+    function Gym_Log(s) table.insert(msgs,s) end
+    function attempt(host,tier,permit,accept)
+        local state,issue=Gym_NewSlot(host,"")
+        state.ownPid=mine.pid
+        state.own_hq_pos=World_Pos(105.5,0,87.5)
+        probes,sent,spent,msgs=0,0,0,{}
+        local site,dir
+        function Player_CanConstructOnPosition(p,g,bp,pos,facing)
+            probes=probes+1
+            if probes==permit then site,dir=pos,facing; return true end
+            return false
+        end
+        function Command_PlayerSquadConstructBuilding(p,g,bp,pos,facing,queue)
+            sent=sent+1
+            assert(p==mine.pid and g[1]==mine and bp=="schweres_kriegswerk_mp")
+            assert(pos==site and facing==dir and not queue)
+            assert((pos.x-105.5)^2+(pos.z-87.5)^2<=38^2)
+            return accept
+        end
+        issue("BUILD|1|"..tier..";",mine.pid,nil,{mine},{},{},{})
+        assert(state.checked==1 and state.cmds_ok+state.cmds_fail==1)
+        return state.cmds_ok
+    end
+    assert(attempt("german",4,1,true)==1 and probes==1 and sent==1 and spent==100)
+    assert(attempt("german",4,46,true)==1 and probes==46 and sent==1 and spent==100)
+    assert(string.find(msgs[1],"P5_T4_SPOT") and string.find(msgs[2],"BUILD_SENT"))
+    assert(attempt("german",4,46,false)==0 and sent==1 and spent==0)
+    assert(attempt("german",4,0,true)==0 and sent==0 and spent==0 and probes==44+7*24*2)
+    assert(string.find(msgs[1],"BUILD_NO_SPOT") and string.find(msgs[2],"CMD_FAIL"))
+    assert(attempt("german",3,45,true)==0 and probes==44 and sent==0)
+    assert(attempt("soviet",4,45,true)==0 and probes==44 and sent==0)
+    ''')
 
 
 def test_no_p5_legacy_golden(tmp_path):
@@ -301,13 +382,34 @@ def anchor_cases(won=9,reference=9,margin=1):
     return rows,{d['episode_id']:d for d in cases}
 
 
-@pytest.mark.parametrize('wins,base,margin,passed',[(8,2,50,False),(9,10,50,False),(10,9,-1,False),(9,9,0,True)])
+@pytest.mark.parametrize('wins,base,margin,passed',[
+    (8,2,50,True),(8,4,172.75,True),(7,5,0,True),(7,6,50,False),(6,2,50,False),
+    (8,8,0,False),(9,10,50,False),(10,9,-1,False),(9,9,0,True)])
 def test_l1(wins,base,margin,passed):
     rows,expected=anchor_cases(wins,base,margin)
     assert train.paired_gate(rows,expected)['passed']==passed
     with pytest.raises(ValueError):train.paired_gate(rows[:-1],expected)
     rows[0]['explore']=True
     with pytest.raises(ValueError):train.paired_gate(rows,expected)
+
+
+def test_l1_delta_slack_and_floor():
+    args=train.parser().parse_args(['train','--l1-old-floor','8','--l1-delta-slack','25'])
+    for wins,base,margin,passed in [(8,8,-19.25,True),(8,8,-25,True),(8,8,-25.01,False),
+                                    (8,9,20,False),(7,5,-26,False)]:
+        assert train.paired_gate(*anchor_cases(wins,base,margin),**train.l1_options(args))['passed']==passed
+    assert not train.paired_gate(*anchor_cases(8,8,-19.25),l1_delta_slack=25)['passed']
+
+
+@pytest.mark.parametrize('argv',[
+    'train --gate-every 0','train --l1-new-win-slack -1','train --l1-old-floor 17',
+    'train --l1-delta-slack nan','train --l1-delta-slack -1','eval --mode old --eval-pairs 16',
+    'train --l1-new-delta-slack -1','train --l1-new-delta-slack inf','train --l1-new-delta-slack nan',
+    'baseline','baseline --baseline-games 0','train --baseline-games 1','baseline --baseline-games 2 --eval-pairs 8',
+    'eval --mode cross --eval-pairs 0','train --eval-pairs 16'])
+def test_bad_gate_arguments(argv):
+    with patch.object(train,'exclusive',side_effect=AssertionError),pytest.raises(ValueError):
+        train.main(argv.split())
 
 
 def test_side_atomic_rejection_and_resume(tmp_path):
@@ -364,10 +466,39 @@ def test_frozen_groups_and_adam(tmp_path):
         with pytest.raises(ValueError):ppo.check_frozen(src,data,None,opt,mask,mask+[0])
 
 
-def test_v4_strict_structure():
-    d=four()
-    raw=bytearray(ppo.HEADER.pack(0x47594d34,0,3,1,400,0,1200,1,1,1,0,0,0,0,2,0,0,0,2,0,0,0,0,
-                                ro.MAPS.index(d['map_id']),0,1,1587,*worker.TEMPS,3)+bytes(660+444+1556))
+def test_native_source_kl_across_two_point_only_steps(tmp_path):
+    origin=train.champion('soviet')
+    active=origin
+    games=train.plan('soviet',(1,1,0,0,0),7,'synthetic')
+    for j in range(2):
+        records=[]
+        for idx,d in enumerate(games):
+            raw,r=v4_sample(d)
+            gen=worker.weights(active.model,'soviet',active.sha)
+            struct.pack_into('<i',raw,104,gen)
+            struct.pack_into('<f',raw,128+164*4,3.)
+            struct.pack_into('<i',raw,788+95*4,1)  # forced order
+            struct.pack_into('<f',raw,1232+46*4,.00001)
+            struct.pack_into('<iff',raw,1232+386*4,idx,-np.log(2),.01*idx)
+            file=tmp_path/f'{idx}.traj'
+            file.write_bytes(raw)
+            r.update(explore=True,model_sha=active.sha,gen=gen,traj_sha=ro.hashed(bytes(raw)))
+            records.append((r,file))
+        folder=tmp_path/f'step{j}'
+        report=ppo.update(folder,'soviet',active.model,active.sha,active.opt,records,[0,0,1,0],.0001,1,origin)
+        assert report['source_sha']==origin.sha and report['parent']==active.sha
+        assert set(report['source_kl'])=={'old','west_german'}
+        assert report['source_kl']['old']==report['champion_kl']
+        assert report['steps']==[0,0,1,0,0] and report['frozen']==96472
+        assert {k for k,d in report['drift'].items() if d['l2']>0}=={'pt'}
+        assert not list(tmp_path.rglob('*.traj'))
+        active=train.Policy(folder/'model.bin',report['sha'],folder/'state.opt')
+
+
+def v4_sample(d):
+    raw=bytearray(ppo.HEADER.pack(0x47594d34,ro.HOSTS.index(d['host']),3,1,400,0,1200,1,1,1,
+                                0,0,0,0,2,0,0,0,2,0,0,0,0,ro.MAPS.index(d['map_id']),0,1,1587,
+                                *worker.TEMPS,3)+bytes(660+444+1556))
     struct.pack_into('<2f',raw,128+116*4,1.5,2.9)
     struct.pack_into('<i',raw,128+159*4,-1)
     struct.pack_into('<i',raw,788,55000)
@@ -375,6 +506,11 @@ def test_v4_strict_structure():
     struct.pack_into('<fi',raw,1232+44*4,2.9,2)
     r=dict(passed=True,clean=True,gen=1587,auth=3,isolated=True,exited=True,blocker=True,rec=0,roster=d,
            units_seen=2,vp=[400,0],winner=0,P5_WIRE=dict(frames=1,failed=0),P5_END=dict(frames=1,checked=2,ally_cmd_blocked=0))
+    return raw,r
+
+
+def test_v4_strict_structure():
+    raw,r=v4_sample(four())
     def parse(buf):
         return ppo.v4(bytes(buf),dict(r,traj_sha=ro.hashed(bytes(buf))))
     assert parse(raw)['decisions']==[0,1,1,0]
@@ -385,6 +521,61 @@ def test_v4_strict_structure():
         buf=raw.copy()
         struct.pack_into('<i',buf,pos,value)
         with pytest.raises(ValueError):parse(buf)
+
+
+def test_rollout_stats_masks_and_critic(tmp_path):
+    raw,_=v4_sample(four())
+    struct.pack_into('<f',raw,128+164*4,3.)
+    struct.pack_into('<f',raw,788+110*4,.25)
+    struct.pack_into('<f',raw,1232+46*4,2.)
+    struct.pack_into('<f',raw,1232+(46+2*16)*4,99.)  # not a legal point
+    opt=tmp_path/'state.opt'
+    state=bytearray(ppo.OPT_SIZE)
+    struct.pack_into('<I',state,0,0x4e4f5033)
+    struct.pack_into('<f',state,24+8*ppo.N+4*118*64,1.)  # constant critic
+    opt.write_bytes(state)
+    s=ppo.rollout_stats(raw,opt)
+    assert s['mac_return']['mean']==3. and s['critic_half_mse_before']==2.
+    assert s['raw_adv']['mac']==s['raw_adv']['gate']=={'n':0}
+    assert s['raw_adv']['mic']['mean']==2.25 and s['raw_adv']['pt']['mean']==2.
+    assert s['pt']['mean'][0]==s['pt']['std'][0]==1. and s['pt']['n']==2
+    assert sum(s['orders'])==1 and opt.read_bytes()==state
+    assert 'raw_adv' not in ppo.rollout_stats(raw)
+
+
+@pytest.mark.parametrize('failed',[619,1])
+def test_v4_rejects_failed_commands_even_if_accounted_for(failed):
+    raw,r=v4_sample(cross6())
+    r.update(gen=1596,vp=[298,0])
+    struct.pack_into('<f',raw,16,298)
+    struct.pack_into('<i',raw,104,r['gen'])
+    struct.pack_into('<2i',raw,72,1472,failed)
+    r['P5_END']['checked']=1472+failed
+    with pytest.raises(ValueError) as exc:
+        ppo.v4(bytes(raw),dict(r,traj_sha=ro.hashed(bytes(raw))))
+    msg=str(exc.value)
+    assert 'V4 metadata/command rollout-2-german-cross-6 map=lost_glider' in msg
+    assert f'cmd_ok=1472 cmd_fail={failed}' in msg and f'checked={1472+failed}' in msg
+
+
+@pytest.mark.parametrize('index,value,field',[
+    (3,-1,'winner'),(4,399,'vp'),(6,0,'game_sec'),(18,0,'cmd_ok'),(23,0,'map_idx'),
+    (24,1,'worker_id'),(25,2,'episode_id'),(26,1596,'gen'),(28,.6,'temp_mic'),
+    (6,float('inf'),'game_sec'),(31,float('nan'),'total_reward')])
+def test_v4_metadata_diagnostics(index,value,field):
+    raw,r=v4_sample(cross6())
+    h=list(ppo.HEADER.unpack_from(raw))
+    h[index]=value
+    ppo.HEADER.pack_into(raw,0,*h)
+    with pytest.raises(ValueError,match=rf'rollout-2-german-cross-6 .*{field}='):
+        ppo.v4(bytes(raw),dict(r,traj_sha=ro.hashed(bytes(raw))))
+
+
+def test_v4_rejects_missing_receipts_without_failures():
+    raw,r=v4_sample(cross6())
+    r['P5_END']['checked']=3
+    with pytest.raises(ValueError,match=r'rollout-2-german-cross-6 P5_END.checked=3 expected=2'):
+        ppo.v4(bytes(raw),dict(r,traj_sha=ro.hashed(bytes(raw))))
 
 
 def test_bad_weights_and_failed_kl(tmp_path):
@@ -550,6 +741,19 @@ int main() {
     assert defence[23]==pytest.approx(.2)
 
 
+def simulated_step(folder,host,model,sha,opt,*args):
+    folder.mkdir()
+    gen=worker.weights(model,host,sha)+1
+    data=bytearray(model.read_bytes())
+    struct.pack_into('<i',data,20,gen)
+    (folder/'model.bin').write_bytes(data)
+    state=bytearray(ppo.OPT_SIZE)
+    struct.pack_into('<I',state,0,0x4e4f5033)
+    struct.pack_into('<i',state,12,int(ppo.opt_state(opt)[0][2])+1)
+    (folder/'state.opt').write_bytes(state)
+    return dict(parent=sha,gen=gen,sha=ro.hashed(bytes(data)),opt=ro.hashed(bytes(state)))
+
+
 def test_cli_accept_resume_and_side_specific_eval(tmp_path):
     """No engine or optimization. Exercise the real snapshot, run and CLI logic."""
     root=tmp_path/'ctl'
@@ -558,15 +762,6 @@ def test_cli_accept_resume_and_side_specific_eval(tmp_path):
         visits.append(('rollout',len(entries)))
         assert all(not d['holdout'] and role=='train' and d['host']=='german' for d,_,role in entries)
         return []
-    def update(folder,host,model,sha,opt,*args):
-        folder.mkdir()
-        gen=worker.weights(model,host,sha)+1
-        data=bytearray(model.read_bytes())
-        struct.pack_into('<i',data,20,gen)
-        (folder/'model.bin').write_bytes(data)
-        state=struct.pack('<I',0x4e4f5033)+bytes(ppo.OPT_SIZE-4)
-        (folder/'state.opt').write_bytes(state)
-        return dict(parent=sha,gen=gen,sha=ro.hashed(bytes(data)),opt=ro.hashed(state))
     def evaluate(self,games,trial,control,seed,independent=False):
         visits.append(('evaluate',len(games)))
         assert all(d['host']=='german' for d in games)
@@ -579,7 +774,7 @@ def test_cli_accept_resume_and_side_specific_eval(tmp_path):
         assert {train.cell(g) for g in games}=={'aef','british'}
         return dict(passed=True,groups={k:{'passed':True} for k in ('aef','british')})
     with (patch.object(train,'BASE',root),patch.object(train.Pool,'run',rollout),
-          patch.object(ppo,'update',update),patch.object(train.Pool,'evaluate',evaluate),
+          patch.object(ppo,'update',simulated_step),patch.object(train.Pool,'evaluate',evaluate),
           patch.object(train.psutil,'process_iter',return_value=[])):
         assert train.main(['train','--phase','5B','--host','german','--batches','2'])==0
         side=root/'main'/'german'
@@ -590,4 +785,229 @@ def test_cli_accept_resume_and_side_specific_eval(tmp_path):
         assert train.current(side)==train.champion('german') and visits[-1]==('evaluate',256)
         assert not (root/'main'/'soviet'/'accepted.json').exists()
         assert len(list((side/'attempts').glob('*/outcome.json')))==3
+
+
+def scored_entries(entries,wins,base,margin):
+    return [(dict(roster=d,role=role,passed=True,clean=True,explore=False,
+                  v4=dict(win=int(d['episode_id'].rsplit('-',1)[1])<(wins if role=='trial' else base),
+                          delta=margin if role=='trial' else 0,cmd_ok=1,cmd_fail=0)),None)
+            for d,_,role in entries]
+
+
+@pytest.mark.parametrize('cause',[None,'v4','kl','anchor','regression','mean'])
+def test_three_batch_segment(tmp_path,monkeypatch,cause):
+    root=tmp_path/'ctl'
+    side=root/'main'/'soviet'
+    head=side/'accepted.json'
+    champ=train.champion('soviet')
+    calls=[]
+    jobs=[]
+    seen=set()
+    failure=None
+    def run(self,entries):
+        d,policy,role=entries[0]
+        jobs.append(self.work)
+        if role=='train':
+            calls.append('train')
+            assert len(entries)==20 and all(p==policy and r=='train' for _,p,r in entries)
+            ids={g['episode_id'] for g,_,_ in entries}
+            assert not seen.intersection(ids)
+            seen.update(ids)
+            assert ppo.opt_state(policy.opt)[0][2]==calls.count('train')-1
+            if failure=='v4' and calls.count('train')==3:
+                raise ValueError('V4 metadata/command')
+            return [policy]
+        old=d['legacy']
+        calls.append('anchor' if old else 'guard')
+        assert len(entries)==(32 if old else 16)
+        assert {p for _,p,r in entries if r=='control'}=={champ if old else train.current(side)}
+        assert {int(ppo.opt_state(p.opt)[0][2]) for _,p,r in entries if r=='trial'}=={calls.count('train')}
+        if old:
+            return scored_entries(entries,6 if failure=='anchor' else 8,4 if head.exists() else 8,-25)
+        return scored_entries(entries,2 if failure=='regression' else 3,4,-1 if failure=='mean' else 0)
+    def update(folder,host,model,sha,opt,records,*args):
+        assert records==[train.Policy(model,sha,opt)]
+        if failure=='kl' and calls.count('train')==3:
+            raise ValueError('outer KL count or drift')
+        return simulated_step(folder,host,model,sha,opt)
+    monkeypatch.setattr(train,'BASE',root)
+    monkeypatch.setattr(train.Pool,'run',run)
+    monkeypatch.setattr(ppo,'update',update)
+    monkeypatch.setattr(train.psutil,'process_iter',lambda *a:[])
+    argv='train --host soviet --l1-old-floor 8 --l1-delta-slack 25 --l1-new-win-slack 1'.split()
+    # Start with a real accepted pointer, including an optimizer and a manifest.
+    assert train.main(argv)==0
+    failure=cause
+    before=head.read_bytes()
+    parent=train.current(side)
+    seen.clear()
+    assert train.main(argv+['--batches','3','--gate-every','3'])==(2 if failure else 0)
+    steps=['train']*2 if failure in ('v4','kl') else ['train']*3+['anchor']
+    if failure not in ('v4','kl','anchor'):
+        steps.append('guard')
+    assert calls==['train','anchor','guard']+steps
+    assert not any(folder.exists() for folder in jobs)
+    assert len(list((side/'versions').iterdir()))==(1 if failure else 2)
+    if failure:
+        assert head.read_bytes()==before and train.current(side)==parent
+        assert any(train.read(p)['rolled_back'] for p in (side/'attempts').glob('*/outcome.json'))
+    else:
+        final=train.current(side)
+        assert ppo.opt_state(final.opt)[0][2]==4
+        manifest=train.read(final.model.parent/'manifest.json')
+        chain=manifest['prior_updates']+[manifest['update']]
+        assert len(chain)==3 and chain[0]['parent']==parent.sha and chain[-1]['sha']==final.sha
+        assert [u['parent'] for u in chain[1:]]==[u['sha'] for u in chain[:-1]]
+        assert manifest['gate']['groups']['old']['floor']==7
+
+
+def test_side_local_batch_failure_and_short_tail(tmp_path,monkeypatch):
+    root=tmp_path/'ctl'
+    monkeypatch.setattr(train,'BASE',root)
+    monkeypatch.setattr(ppo,'update',simulated_step)
+    monkeypatch.setattr(train.psutil,'process_iter',lambda *a:[])
+    def run(self,entries):
+        d,p,role=entries[0]
+        if role=='train':
+            if d['host']=='soviet' and p.opt:
+                raise ValueError('insufficient legacy decision share')
+            return []
+        return scored_entries(entries,8,4,1)
+    monkeypatch.setattr(train.Pool,'run',run)
+    assert train.main('train --gate-every 3 --batches 4 --host both'.split())==2
+    assert not (root/'main/soviet/accepted.json').exists()
+    other=root/'main/german'
+    assert len(list((other/'versions').iterdir()))==2
+    assert ppo.opt_state(train.current(other).opt)[0][2]==4
+
+
+@pytest.mark.parametrize('mode',['cross','2v2','3v3','4v4'])
+def test_eval_pairs_diagnostic_and_full(tmp_path,monkeypatch,mode):
+    root=tmp_path/'ctl'
+    side=root/'main/german'
+    monkeypatch.setattr(train,'BASE',root)
+    monkeypatch.setattr(train.psutil,'process_iter',lambda *a:[])
+    monkeypatch.setattr(ppo,'update',simulated_step)
+    def run(self,entries):
+        if entries[0][2]=='train':
+            return []
+        if self.args.action=='train':
+            return scored_entries(entries,8,4,1)
+        n=self.args.eval_pairs or 64
+        groups={'british','aef'} if mode=='cross' else {mode}
+        assert train.Counter(train.cell(d) for d,_,_ in entries)=={k:2*n for k in groups}
+        assert all(d['holdout']==(n>=64) for d,_,_ in entries)
+        return scored_entries(entries,3*n//4,0,10)
+    monkeypatch.setattr(train.Pool,'run',run)
+    assert train.main(['train','--host','german'])==0
+    before=(side/'accepted.json').read_bytes()
+    argv=['eval','--mode',mode,'--host','german']
+    assert train.main(argv+['--eval-pairs','16'])==0
+    report,=(side/'attempts').glob('*/diagnostic.json')
+    assert train.read(report)['diagnostic'] and train.read(report)['pairs_per_group']==16
+    assert not list((side/'attempts').glob('*/independent.json'))
+    assert train.main(argv)==0
+    full,=(side/'attempts').glob('*/independent.json')
+    assert all(g['trial']['n']==64 and g['lower']>0 for g in train.read(full)['groups'].values())
+    assert (side/'accepted.json').read_bytes()==before and not (side/'last_old_check.json').exists()
+
+
+def test_independent_gates_ignore_l1_slack():
+    options=dict(independent=True,l1_delta_slack=25,l1_old_floor=8,l1_new_win_slack=1,l1_new_delta_slack=25)
+    def gate(mode,n,wins,control,margin):
+        games=train.evaluation('soviet',mode,n,42,'independent',mode!='old')
+        entries=[(d,None,r) for d in games for r in ('trial','control')]
+        rows=[r for r,_ in scored_entries(entries,wins,control,margin)]
+        return train.paired_gate(rows,{d['episode_id']:d for d in games},**options)
+    with patch.object(train,'lower_bound',return_value=.1):
+        assert not gate('old',256,143,100,10)['passed']
+        assert not gate('old',256,144,100,-1)['passed']
+        assert not gate('2v2',64,31,20,10)['passed']
+        assert not gate('2v2',64,32,33,10)['passed']
+        assert not gate('2v2',64,32,20,-1)['passed']
+        with pytest.raises(ValueError):
+            gate('2v2',16,12,0,10)
+
+
+def test_5c2_l1_slack_is_explicit_and_group_local():
+    games=[d for mode in ('cross','2v2') for d in train.evaluation('german',mode,8,42,'guard',False)]
+    scores={'2v2':((7,354.25),(7,354.5)),'aef':((5,8.125),(6,141.5)),
+            'british':((5,75.875),(7,299.875))}
+    rows=[]
+    for d in games:
+        for role,(wins,delta) in zip(('trial','control'),scores[train.cell(d)]):
+            rows.append(dict(roster=d,role=role,passed=True,clean=True,explore=False,
+                             v4=dict(win=int(d['episode_id'].rsplit('-',1)[1])<wins,delta=delta,
+                                     cmd_ok=1,cmd_fail=0)))
+    def gate(*extra):
+        args=train.parser().parse_args(['train','--l1-delta-slack','25','--l1-new-win-slack','1',*extra])
+        return train.paired_gate(rows,{d['episode_id']:d for d in games},**train.l1_options(args))
+    assert not gate()['groups']['2v2']['passed']
+    assert gate('--l1-new-delta-slack','0.25')['groups']['2v2']['passed']
+    report=gate('--l1-new-delta-slack','25')
+    assert not report['passed'] and report['groups']['2v2']['delta_floor']==329.5
+    assert {k for k,g in report['groups'].items() if g['passed']}=={'2v2'}
+    assert not train.paired_gate(*anchor_cases(9,9,-.1),l1_new_delta_slack=25)['passed']
+
+
+@pytest.mark.parametrize('mode',['old','cross','2v2','3v3','4v4'])
+def test_baseline_is_read_only_even_on_losses(tmp_path,monkeypatch,mode):
+    root=tmp_path/'ctl'
+    side=root/'main/german'
+    monkeypatch.setattr(train,'BASE',root)
+    monkeypatch.setattr(train.psutil,'process_iter',lambda *a:[])
+    monkeypatch.setattr(ppo,'update',simulated_step)
+    monkeypatch.setattr(train.Pool,'run',lambda self,entries:
+                       [] if entries[0][2]=='train' else scored_entries(entries,9,4,1))
+    argv=f'baseline --mode {mode} --host german --baseline-games 20'.split()
+    with pytest.raises(ValueError,match='accepted'):
+        train.main(argv)
+    assert train.main('train --host german'.split())==0
+    head=train.current(side)
+    def snapshot():
+        return {f:f.read_bytes() for f in side.rglob('*') if f.is_file() and 'baselines' not in f.parts}
+    before=snapshot()
+    def games(self,entries):
+        assert all(p==head and role=='baseline' and not d['holdout'] for d,p,role in entries)
+        return [(dict(r,model_sha=head.sha),None) for r,_ in scored_entries(entries,0,0,0)]
+    monkeypatch.setattr(train.Pool,'run',games)
+    monkeypatch.setattr(ppo,'update',lambda *a:pytest.fail('no update'))
+    monkeypatch.setattr(train,'paired_gate',lambda *a,**kw:pytest.fail('no gate'))
+    assert train.main(argv)==0
+    report,=(side/'baselines').glob('*/summary.json')
+    summary=train.read(report)
+    assert summary['source']==head.sha and summary['diagnostic']
+    assert set(summary['groups'])==({'british','aef'} if mode=='cross' else {mode})
+    for g in summary['groups'].values():
+        assert g['n']==20 and g['wins']==0 and sum(s['n'] for s in g['by_map'].values())==20
+    assert before==snapshot()
+    monkeypatch.setattr(train.Pool,'run',lambda self,entries:games(self,entries)[:-1])
+    with pytest.raises(ValueError,match='incomplete'):
+        train.main(argv)
+    assert before==snapshot() and list((side/'baselines').glob('*/summary.json'))==[report]
+
+
+def test_only_reviewed_5b_engine_pair_can_resume(tmp_path,monkeypatch):
+    side=tmp_path/'soviet'
+    side.mkdir()
+    origin=train.champion('soviet')
+    folder=tmp_path/'pending'
+    step=simulated_step(folder,'soviet',origin.model,origin.sha,None)
+    previous=train.engine()
+    record=dict(phase='5B',host='soviet',engine=previous,
+                gate=train.paired_gate(*anchor_cases()),update=step)
+    assert train.publish(side,folder,record,origin)
+    accepted=train.current(side)
+    before=(side/'accepted.json').read_bytes()
+    now={**previous,'p5_train.py':'reviewed'}
+    monkeypatch.setattr(train,'engine',lambda:now)
+    with pytest.raises(ValueError,match='incompatible'):
+        train.current(side)
+    monkeypatch.setattr(train,'ROOT',tmp_path)
+    train.atomic(tmp_path/'p5_engine_compat.json',dict(source=ro.hashed(previous),target=ro.hashed(now)))
+    assert train.current(side)==accepted
+    for key in ('p5.dll','p5_train.py','seat.scar','p5_ppo.py'):
+        with patch.dict(now,{key:'unreviewed'}),pytest.raises(ValueError,match='incompatible'):
+            train.current(side)
+    assert (side/'accepted.json').read_bytes()==before
 

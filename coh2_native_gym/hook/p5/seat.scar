@@ -2,6 +2,7 @@
 local st=GYM_STATE
 st.ally_cmd_blocked,st.captures,st.frames,st.unknown,st.checked=0,0,0,0,0
 st.issued,st.participated,st.pointOwner={},{},{}
+st.unknownSeen={}
 local function P5Fault(reason)
     st.ended=true
     Gym_EmitLog("FATAL_P5_"..reason)
@@ -83,6 +84,27 @@ local function P5Confirm(f)
     end
 end
 
+-- The original offsets can miss the last space between buildings on a crowded base.
+-- Stay inside the original 38-unit search radius. Only the caller issues a command.
+local function P5FindT4Spot(player,sg,ebp,hq)
+    for radius=12,36,4 do
+        for i=0,23 do
+            local angle=(i+0.5)*math.pi/12
+            local pos=World_Pos(hq.x+radius*math.cos(angle),0,hq.z+radius*math.sin(angle))
+            for turn=0,1 do
+                local a=math.pi/32+turn*math.pi/2
+                local facing=World_Pos(pos.x+10*math.cos(a),0,pos.z+10*math.sin(a))
+                local ok,can=pcall(Player_CanConstructOnPosition,player,sg,ebp,pos,facing)
+                if ok and can==true then
+                    Gym_EmitLog(string.format("P5_T4_SPOT pos=%.1f,%.1f turn=%d",pos.x,pos.z,turn))
+                    return pos,facing
+                end
+            end
+        end
+    end
+    return nil,nil
+end
+
 local function P5ReadVisible(own)
     local a,e,fort,targets={},{},{},{}
     st.friends,st.visible_opp={},{}
@@ -96,7 +118,13 @@ local function P5ReadVisible(own)
                     if OwnedSquad(s,id,pid) then
                         local bp=Gym_ShortBP(Squad_GetBlueprint(s))
                         local c=P5_SBP[bp]
-                        if not c then st.unknown=st.unknown+1
+                        if not c then
+                            st.unknown=st.unknown+1
+                            local key=tostring(pid).."|"..bp
+                            if not st.unknownSeen[key] then
+                                st.unknownSeen[key]=true
+                                Gym_EmitLog(string.format("P5_UNKNOWN frame=%d pid=%d sid=%d bp=%s",st.frames+1,pid,id,bp))
+                            end
                         elseif c.role>=0 and (not friend or not (Squad_IsRetreating and Squad_IsRetreating(s))) then
                             local pos=Squad_GetPosition(s)
                             local ok,sup=pcall(Squad_GetSuppression,s)

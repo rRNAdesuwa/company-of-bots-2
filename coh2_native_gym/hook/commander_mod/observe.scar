@@ -1,0 +1,155 @@
+-- Attached only to the private probe, never to the retail install.
+function CMlog(text)
+    Gym_Log("CM " .. string.format("%.3f",World_GetGameTime()) .. " " .. text)
+end
+function short(bp)
+    local name=string.lower(BP_GetName(bp))
+    return (string.gsub(string.match(name,"([^/\\]+)$") or name, "%.rgd$", ""))
+end
+function CMv(p)
+    return string.format("pid=%d cp=%.4f mp=%.3f mu=%.3f fu=%.3f pop=%.2f cap=%.2f rates=%.4f,%.4f,%.4f",
+        Player_GetID(p),Player_GetResource(p,RT_Command),Player_GetResource(p,RT_Manpower),
+        Player_GetResource(p,RT_Munition),Player_GetResource(p,RT_Fuel),
+        Player_GetCurrentPopulation(p,CT_Personnel),Player_GetMaxPopulation(p,CT_Personnel),
+        Player_GetResourceRate(p,RT_Manpower),Player_GetResourceRate(p,RT_Munition),Player_GetResourceRate(p,RT_Fuel))
+end
+function CMhq(p)
+    local eg=Player_GetEntities(p)
+    for i=1,EGroup_CountSpawned(eg) do
+        local e=EGroup_GetSpawnedEntityAt(eg,i)
+        local bp=short(Entity_GetBlueprint(e))
+        if bp=="hq_mp" or bp=="german_hq_mp" then return Entity_GetPosition(e) end
+    end
+    return Player_GetStartingPosition(p)
+end
+local budget,latest,seen={}, {}, {}
+local gunProgress={}
+function CMobserve(p,force)
+    local id=Player_GetID(p)
+    local faction=Player_GetRaceName(p)
+    local mask=""
+    if faction=="german" and Player_GetResource(p,RT_Command)>=8 then
+        local eg=Player_GetEntities(p)
+        for i=1,EGroup_CountSpawned(eg) do
+            local e=EGroup_GetSpawnedEntityAt(eg,i)
+            if short(Entity_GetBlueprint(e))=="howitzer_105mm_le_fh18_mp" then
+                local eid=Entity_GetGameID(e)
+                local b=Entity_GetBuildingProgress(e)
+                if not gunProgress[eid] or math.floor(b*10)>math.floor(gunProgress[eid]*10) then
+                    CMlog("ARTILLERY "..CMv(p).." eid="..eid.." owner="..Player_GetID(Entity_GetPlayerOwner(e)).." progress="..b)
+                    gunProgress[eid]=b
+                end
+            end
+        end
+    end
+    if p==CMcpu and not CM_DUAL then
+        local prev=budget[id]
+        local money=Player_GetResource(p,RT_Manpower)
+        local ammo=Player_GetResource(p,RT_Munition)
+        local fuel=Player_GetResource(p,RT_Fuel)
+        if prev and (prev.mp-money>20 or prev.mu-ammo>10 or prev.fu-fuel>5) then
+            CMlog("CPU_PRE at="..prev.t.." "..prev.state)
+            CMlog("CPU_POST "..CMv(p))
+        end
+        budget[id]={mp=money,mu=ammo,fu=fuel,t=World_GetGameTime(),state=CMv(p)}
+    end
+    for _,key in ipairs(CM_WATCH[faction]) do
+        if Player_HasUpgrade(p,BP_GetUpgradeBlueprint(key)) then mask=mask..key.."," end
+    end
+    if force and CM_RESTRICT and faction=="german" and World_GetGameTime()>2.5 then
+        local cost=Player_GetUpgradeCost(p,BP_GetUpgradeBlueprint("sdkfz_251_halftrack_flammpanzerwagen_upgrade_mp"),RT_Munition)
+        CMlog("RATE251 pid="..id.." stage=after price="..cost)
+        if math.abs(cost-90)>0.01 then error("251 price changed") end
+    end
+    if force and CM_RESTRICT and faction=="soviet" and World_GetGameTime()>2.5 then
+        local il=BP_GetAbilityBlueprint("il-2_sturmovik_attack_advanced")
+        local allowed=Player_CanCastAbilityOnPosition(p,il,World_Pos(0,0,0))
+        CMlog("LOCK3472 "..CMv(p).." can="..tostring(allowed))
+        if allowed then error("forbidden airstrike enabled") end
+    end
+    if latest[id]~=mask or force then
+        CMlog("STATE "..CMv(p).." race="..faction.." ai="..tostring(AI_IsEnabled(p)).." intel="..CMloadouts(p).." upgrades="..mask)
+        latest[id]=mask
+    end
+    local sg=Player_GetSquads(p)
+    for i=1,SGroup_CountSpawned(sg) do
+        local s=SGroup_GetSpawnedSquadAt(sg,i)
+        local sid=Squad_GetGameID(s)
+        local bp=short(Squad_GetBlueprint(s))
+        local owner=Player_GetID(Squad_GetPlayerOwner(s))
+        if not seen[sid] then
+            CMlog("UNIT "..CMv(p).." sid="..sid.." owner="..owner.." bp="..bp.." count="..Squad_Count(s))
+            seen[sid]=true
+        end
+    end
+end
+local nextCheck=0
+function CMpoll()
+    local now=World_GetGameTime()
+    local force=now>=nextCheck
+    if force then nextCheck=now+30 end
+    for i=1,2 do CMobserve(World_GetPlayerAt(i),force) end
+    if CMstep then CMstep(now) end
+    if now>=CM_LIMIT then
+        CMlog("STOP vp="..VPTicker_GetTeamTickers(0)..","..VPTicker_GetTeamTickers(1))
+        Rule_RemoveMe()
+    end
+end
+function CMtick()
+    local ok,msg=pcall(CMpoll)
+    if not ok then CMlog("FAULT "..tostring(msg)) Rule_RemoveMe() end
+end
+local function abilityEvent(tag,caster,bp)
+    if bp==nil then return end
+    local ok,name=pcall(short,bp)
+    if not ok or name=="m3a1_m5_moving_accuracy_mp" or name=="blizzard_effect" then return end
+    local id="?"
+    if scartype(caster)==ST_PLAYER then id="p"..Player_GetID(caster)
+    elseif scartype(caster)==ST_SQUAD then id="s"..Squad_GetGameID(caster)
+    elseif scartype(caster)==ST_ENTITY then id="e"..Entity_GetGameID(caster) end
+    CMlog(tag.." caster="..id.." bp="..name)
+    if CM_RESTRICT and name=="il-2_sturmovik_attack_advanced" then CMlog("FAULT unexpected 3472") end
+end
+function CMcast(c,b,t)
+    abilityEvent("EXECUTED",c,b)
+    if CMmarkEvent and b and short(b)=="mark_vehicle" and c and scartype(c)==ST_ENTITY then CMmarkEvent(c,t) end
+end
+function CMend(c,b,t) abilityEvent("COMPLETE",c,b) end
+function CMready(c,b,t) abilityEvent("RECHARGED",c,b) end
+function Gym_Init()
+    CMlog("REGISTER executed="..tostring(pcall(Rule_AddGlobalEvent,CMcast,GE_AbilityExecuted))..
+         " complete="..tostring(pcall(Rule_AddGlobalEvent,CMend,GE_AbilityComplete))..
+         " recharged="..tostring(pcall(Rule_AddGlobalEvent,CMready,GE_AbilityRecharged)))
+    CMlog("START id="..tostring(CM_RULE_ID).." count="..tostring(CM_RULE_COUNT).." option="..tostring(CM_RULE_OPTION)..
+            " vp="..VPTicker_GetTeamTickers(0)..","..VPTicker_GetTeamTickers(1))
+    if World_GetPlayerCount()~=2 then error("seats") end
+    if type(_G)=="table" then
+        local funcs={}
+        for k,v in pairs(_G) do
+            if type(k)=="string" and type(v)=="function" and (string.find(k,"Ability") or string.find(k,"Recharge") or string.find(k,"^Setup_.*Win")) then
+                table.insert(funcs,k)
+            end
+        end
+        table.sort(funcs)
+        for i=1,table.getn(funcs),8 do
+            CMlog("API "..table.concat(funcs,",",i,math.min(i+7,table.getn(funcs))))
+        end
+    end
+    for i=1,2 do
+        local p=World_GetPlayerAt(i)
+        local h=Player_IsHuman(p)
+        if AI_IsAIPlayer(p)==h or AI_IsEnabled(p)==h or AI_GetDifficulty(p)~=(h and 0 or 3)
+            or Player_GetMaxPopulation(p,CT_Personnel)~=100 then error("identity") end
+        if h then CMown=p else CMcpu=p end
+    end
+    if not CMown or not CMcpu or Player_GetRaceName(CMown)~=CM_HOST or
+        Player_GetTeam(CMcpu)==Player_GetTeam(CMown) or not CM_WATCH[Player_GetRaceName(CMcpu)] or
+        Player_GetRaceName(CMown)==Player_GetRaceName(CMcpu) then error("roster") end
+    if CM_EXPECT and CM_RULE_ID==CM_EXPECT and CM_RULE_COUNT==1 and CM_RULE_OPTION==500 then
+        if type(CMpair)~="function" then error("paired rule absent") end
+        CM_LOCAL_PAIR=true
+        CMlog("PAIRED_RULE verified")
+        Rule_AddInterval(CMcheck,0.125)
+    end
+    Rule_AddInterval(CMtick,0.125)
+end

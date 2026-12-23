@@ -1,0 +1,44 @@
+local lastFast=-1
+local function stepV2()
+    if book.st.ended then return end
+    local now=World_GetGameTime()
+    if not CM_DUAL then
+        financialTick(now)
+        if not CM_READY and now>3 then error("unverified doctrine filter") end
+        if now>=(book.nextAudit or 3) then
+            book.nextAudit=now+30
+            local p=Player_GetRaceName(CMown)=="soviet" and CMown or CMcpu
+            if Player_GetRaceName(p)=="soviet" then
+                local ab=BP_GetAbilityBlueprint("il-2_sturmovik_attack_advanced")
+                local allowed=Player_CanCastAbilityOnPosition(p,ab,World_Pos(0,0,0))
+                CMlog("LOCK3472 "..CMv(p).." can="..tostring(allowed))
+                if allowed then error("3472 enabled") end
+            end
+            p=Player_GetRaceName(CMown)=="german" and CMown or CMcpu
+            if Player_GetRaceName(p)=="german" then
+                local u=BP_GetUpgradeBlueprint("sdkfz_251_halftrack_flammpanzerwagen_upgrade_mp")
+                local cost=Player_GetUpgradeCost(p,u,RT_Munition)
+                CMlog("RATE251 pid="..Player_GetID(p).." stage=after price="..cost)
+                if math.abs(cost-90)>.01 then error("251 discount") end
+            end
+        end
+    end
+    -- Active feedback and reversing fire windows retain quarter-second
+    -- sampling. With no active order a half second still gives three scans
+    -- between backbone observations. No change to payment/marker cadence.
+    if now>=lastFast+((next(proofs) or next(pending)) and .25 or .5) then
+        lastFast=now
+        if not CM_DUAL or V2CombatScan then scan(now) end
+    end
+end
+function V2Pulse()
+    local ok,err=pcall(stepV2)
+    if not ok then
+        emit("FATAL_V2_TICK "..tostring(err))
+        Rule_RemoveMe()
+    end
+end
+function V2StartTicks()
+    Rule_AddInterval(V2Pulse,.125)
+    emit("V2_FIRE_EVENT mode=entity_projectile")
+end

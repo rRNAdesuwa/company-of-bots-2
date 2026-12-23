@@ -1,0 +1,232 @@
+-- One record per vehicle, two reservations. Both the base REP and the
+-- conditional rendezvous come here. The CAP filter is downstream of both.
+local service={}
+local hq
+local function trace(tag,v,e,msg)
+    emit(string.format("V2_%s t=%.3f sid=%d helper=%d %s",tag,V.now,v,e or 0,msg or ""))
+end
+local function releaseJob(j,why,effective)
+    local a=V.own[j.v]
+    if j.r then result(j.r,effective and 2 or 5,why) end
+    service[j.v],book.locks[j.v]=nil,nil
+    if j.e then book.locks[j.e]=nil end
+    if hq==j.v then hq=nil end
+    trace("SERVICE_END",j.v,j.e,string.format("reason=%s hp0=%.6f hp=%.6f criticalClear=%d",
+        why,j.hp,a and a.hp or -1,bit(a and full(a))))
+end
+local function spot(a)
+    if dist(a.p,V.home)>44 and not V.danger(a.p) then return a.p end
+    local dx,dz=unit(a.p,V.home)
+    for _,length in ipairs({16,25,32,38,9}) do
+        for _,angle in ipairs({0,.5,-.5,1,-1}) do
+            local x,z=dx*math.cos(angle)-dz*math.sin(angle),dz*math.cos(angle)+dx*math.sin(angle)
+            local q=pos(a.p.x+length*x,a.p.z+length*z)
+            if dist(q,V.home)>41 and not V.danger(q) and not V.path(a.p,q,function(v)
+                local _,r=V.nearest(v)
+                return r<math.min(11,a.range-1) or V.sector(v) and not a.arc
+            end) then return q end
+        end
+    end
+end
+local function freeEngineer(e)
+    return e and e.eng and (book.edge[e.id] or 0)<=V.now and not (book.locks[e.id] or pending[e.id] or reserved[e.id] or e.busy or
+        e.suppressed or e.hit or lethal(e) or book.st.pending_build and book.st.pending_build.sid==e.id)
+       and e.n>=2 and repair(e.sq)
+end
+local function findEngineer(a,dest)
+    local worker,best=nil,a.hp<=.4 and 150 or 83
+    for _,id in ipairs(V.ids) do
+        local e=V.own[id]
+        if freeEngineer(e) and not (orders[id] and (orders[id].special or orders[id].emergency or orders[id].capture))
+           and e.active~=SQUADSTATEID_Capture and not TTC2_Read(Squad_IsCapturingStrategicPoint,e.sq) then
+            local d=dist(e.p,dest)
+            if d<best and not V.path(e.p,dest,function(q)
+                local _,r=V.nearest(q)
+                return r<29 or V.sector(q)
+            end) then worker,best=e,d end
+        end
+    end
+    return worker
+end
+-- A proposal is not a capture. Consider a nearby mechanic walking between
+-- points only for a real field repair. A committed conversion, ongoing work,
+-- scarce builder or nearby flag always wins this tie.
+local function reliefEngineer(a,dest)
+    if a.hp>.80 or a.hit or V.incomplete or book.st.pending_build or V.danger(dest) then return end
+    local best,worker,count=60,nil,0
+    for _,id in ipairs(V.ids) do
+        local e=V.own[id]
+        if e.eng and not e.retreating and e.n>=2 then count=count+1 end
+        local row=orders[id]
+        if e.eng and freeEngineer(e) and not (row and (row.emergency or row.special or row.busy)) and
+           not TTC2_Read(Squad_IsCapturingStrategicPoint,e.sq) then
+            local d=dist(e.p,dest)
+            local clear=d<best
+            if clear and (row and row.capture or e.active==SQUADSTATEID_Capture) then
+                for _,q in pairs(V.pointPos) do if dist(e.p,q)<=14 then clear=false break end end
+            end
+            if clear and not V.path(e.p,dest,function(q)
+                local _,r=V.nearest(q)
+                return r<29 or V.sector(q)
+            end) then best,worker=d,e end
+        end
+    end
+    if count>=2 then return worker end
+end
+local function attachWorker(j,e)
+    if not e then return end
+    j.e=e.id
+    j.last=nil
+    book.locks[e.id]=j
+    forget(e.id)
+    trace("ASSIGN",j.v,e.id,string.format("walk=%.1f hqDistance=%.1f",dist(e.p,j.dest),dist(j.dest,V.home)))
+end
+local function commit(a,e,dest,home,r)
+    local j={v=a.id,dest=dest,hp=a.hp,hpLast=a.hp,start=V.now,progress=V.now,r=r,home=home}
+    service[a.id],book.locks[a.id]=j,j
+    if home then
+        if hq and hq~=a.id then error("FATAL_V2_HQ") end
+        hq=a.id
+    end
+    forget(a.id)
+    if r then r.target=e.id result(r,1,"rendezvous") end
+    attachWorker(j,e)
+    trace("SERVICE",a.id,j.e,string.format("hp=%.6f home=%d quota=%d",a.hp,bit(home),bit(hq)))
+    return j
+end
+local function requestService(a,e,dest)
+    if not e or V.now<(book["offer"..a.id] or 0) then return end
+    book["offer"..a.id]=V.now+9
+    local r=choose(6,a,e,"field")
+    if r.act==6 then return commit(a,e,dest,false,r) end
+end
+local function progress(j)
+    local a,e=V.own[j.v],V.own[j.e]
+    if not a and CMfind(V.player,j.v) then return end
+    if not a or not a.armor then return releaseJob(j,"lost") end
+    if full(a) then return releaseJob(j,"full",a.hp>j.hp or j.active) end
+    if lethal(a) or lethal(e) then
+        if lethal(a) and j.sent then
+            local x,z=unit(a.p,V.home)
+            Command_SquadMovePos(V.player,group(a.sq),pos(a.p.x+13*x,a.p.z+13*z),false,true)
+        end
+        return releaseJob(j,"lethal")
+    end
+    -- A missing or path-blocked mechanic used to reserve both squads forever.
+    if V.now-(j.lastGain or j.start)>38 or V.now-j.start>120 then
+        book["offer"..j.v]=V.now+20
+        return releaseJob(j,"stalled")
+    end
+    if j.e and (not e or not e.eng) then
+        book.locks[j.e],j.e=nil,nil
+    end
+    if a.hp>j.hpLast+.0001 then
+        j.progress,j.gain,j.lastGain=V.now,true,V.now
+        trace("REPAIR_HP",a.id,j.e,string.format("hp=%.6f",a.hp))
+    end
+    j.hpLast=a.hp
+    if not j.e then
+        e=findEngineer(a,j.dest)
+        attachWorker(j,e)
+    end
+    local ability=e and repair(e.sq)
+    if ability and Squad_IsDoingAbility(e.sq,ability) then
+        j.active=true
+        return
+    end
+    if not j.last or V.now-j.last>=4.5 then
+        j.last=V.now
+        local d=dist(a.p,j.dest)
+        if e and ability and dist(a.p,e.p)<=12 and not (a.hit or e.pinned or e.retreating)
+            and Squad_CanCastAbilityOnSquad(e.sq,ability,a.sq) then
+            if a.moving then Cmd_Stop(group(a.sq)) end
+            Cmd_Ability(group(e.sq,"mechanic"),ability,group(a.sq,"tank"),nil,false,false)
+            trace("REP",a.id,e.id,"hp="..a.hp)
+        else
+            if not j.home and (V.danger(j.dest) or V.now-j.progress>20) then
+                j.dest=spot(a) or j.dest
+                j.progress=V.now
+            end
+            if d>4 and (not a.moving or not j.sent) then
+                Command_SquadMovePos(V.player,group(a.sq),j.dest,false,a.hit and true or false)
+            elseif d<=4 and not j.sent then Cmd_Stop(group(a.sq)) end
+            if e and (not e.moving or not j.sent) and not e.busy and not V.danger(j.dest) then
+                Cmd_Move(group(e.sq),j.dest,false)
+            end
+        end
+        j.sent=true
+    end
+end
+local function repairPlan(lines)
+    for _,id in ipairs(V.idsOf(service)) do progress(service[id]) end
+    for _,id in ipairs(V.ids) do
+        local a,row=V.own[id],orders[id]
+        local f=row and row.f
+        if a.armor and f and lines[row.i]~="" and (book.edge[id] or 0)<=V.now and not pending[id] and f[1]=="MOVE" and dist(goalOf(f),V.home)<25 and not full(a) and not book.locks[id] then
+            local home=not hq and a.hp<=.26
+            local dest=home and V.home or spot(a)
+            if not home then
+                trace("HQ_DIVERT",id,nil,string.format("hp=%.5f occupied=%d dest=%.1f",a.hp,hq or 0,dest and dist(dest,V.home) or -1))
+            end
+            if lethal(a) then
+                local x,z=unit(a.p,V.home)
+                if dist(a.p,V.home)<56 then x,z=-z,x end
+                local q=pos(a.p.x+13*x,a.p.z+13*z)
+                Command_SquadMovePos(V.player,group(a.sq),q,false,true)
+                lines[row.i]=""
+                forget(id)
+            elseif dest then
+                local e=findEngineer(a,dest)
+                if e then progress(commit(a,e,dest,home))
+                elseif not home and V.now>=(book["offer"..id] or 0) then
+                    local j=requestService(a,reliefEngineer(a,dest),dest)
+                    if j then progress(j) end
+                end
+            else
+                local x,z=unit(a.p,V.home)
+                if dist(a.p,V.home)<60 then x,z=-z,x end
+                local q=pos(a.p.x+x*15,a.p.z+z*15)
+                if dist(q,V.home)>40 then
+                    Command_SquadMovePos(V.player,group(a.sq),q,false,true)
+                end
+                lines[row.i]=""
+                forget(id)
+            end
+        end
+    end
+    for _,sid in ipairs(V.ids) do
+        local row=orders[sid]
+        local e=V.own[sid]
+        if row and lines[row.i]~="" and row.f[1]=="REP" then
+            local a=V.own[tonumber(row.f[3])]
+            if a and a.armor and (book.edge[a.id] or 0)<=V.now and not (book.locks[a.id] or pending[a.id] or full(a) or lethal(a)) and freeEngineer(e) then
+                local dest=spot(a) or (not V.danger(a.p) and a.p)
+                if dest then progress(commit(a,e,dest,false)) end
+            end
+            lines[row.i]=""
+            forget(sid)
+        end
+    end
+    for _,id in ipairs(V.ids) do
+        local a=V.own[id]
+        if a.armor and (book.edge[id] or 0)<=V.now and not (full(a) or a.busy or lethal(a) or pending[id] or book.locks[id])
+           and V.now>=(book["offer"..id] or 0) then
+            local dest=spot(a)
+            if dest and (a.hp<=.85 or not a.moving and not a.hit or Squad_HasAnyCritical(a.sq)) then
+                local e=findEngineer(a,dest) or reliefEngineer(a,dest)
+                local j=requestService(a,e,dest)
+                if j then progress(j) end
+            end
+        end
+    end
+end
+local function protect(lines)
+    for id,row in pairs(orders) do
+        local j=book.locks[id]
+        if j and not row.emergency or (book.edge[id] or 0)>V.now and not (row.emergency or row.special) then
+            if row.capture and j and j.v then trace("CAP_DENIED",j.v,id,"point="..row.capture) end
+            for _,i in ipairs(row.indices) do lines[i]="" end
+            forget(id)
+        end
+    end
+end

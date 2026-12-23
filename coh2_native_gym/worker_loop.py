@@ -52,6 +52,7 @@ def main() -> int:
     ap.add_argument("--german-1v1", action="store_true")
     ap.add_argument("--selfplay-german", type=Path)
     ap.add_argument("--tactical-branch", action="store_true")
+    ap.add_argument("--tactical-v2", action="store_true")
     ap.add_argument("--tactical-r3", action="store_true")
     ap.add_argument("--tactical-soviet", type=Path)
     ap.add_argument("--tactical-german", type=Path)
@@ -83,7 +84,13 @@ def main() -> int:
     ap.add_argument("--export-playback", action="store_true")
     args = ap.parse_args()
     args.archive_replays |= args.export_playback
-    if args.tactical_branch:
+    if args.tactical_v2:
+        if args.tactical_branch or args.tactical_r3 or args.selfplay_german:
+            ap.error("TTC2 is an independent 1v1 mode")
+        import tactical_v2_ppo as tactical_branch
+        tactical_branch.worker_config(args)
+        args.tactical_branch = True  # share the private desktop, replay guard and fail-closed shutdown
+    elif args.tactical_branch:
         import tactical_branch
         tactical_branch.worker_config(args)
     elif args.tactical_soviet or args.tactical_german or args.tactical_sample or args.tactical_r3:
@@ -121,9 +128,13 @@ def main() -> int:
     args.traj_dir.mkdir(parents=True, exist_ok=True)
 
     scar_file = args.run_dir / f"scar_w{args.worker_id:02d}_{args.faction}_d{args.diff}.scar"
-    build_gym_scar(scar_file, own_faction=args.faction, opp_diff=args.diff, german_1v1=args.german_1v1,
-                   selfplay=bool(args.selfplay_german), tactical_branch=args.tactical_branch,
-                   tactical_r3=args.tactical_r3)
+    if args.tactical_v2:
+        import tactical_v2_scar
+        tactical_v2_scar.build_gym_scar(scar_file, args.faction, args.diff, german_1v1=args.german_1v1)
+    else:
+        build_gym_scar(scar_file, own_faction=args.faction, opp_diff=args.diff, german_1v1=args.german_1v1,
+                       selfplay=bool(args.selfplay_german), tactical_branch=args.tactical_branch,
+                       tactical_r3=args.tactical_r3)
 
     worker_root = WORKER_POOL_ROOT / f"{args.worker_tag}_w{args.worker_id:02d}"
     if os.getenv("COH2_GYM_ARCHIVES"):
@@ -187,7 +198,9 @@ def main() -> int:
         game_module_name="Coh2Battle.exe",
     )
     adapter = PinnedNativeRuntimeAdapter(cfg)
-    if use_human_vs_ai:
+    if args.tactical_v2:
+        request = tactical_branch.training_request(args.map, args.faction)
+    elif use_human_vs_ai:
         request = build_1v1_request(map_id=args.map, own_faction=args.faction, diff=1 if args.selfplay_german else args.diff, tickets=args.tickets, episode_timeout=600.0)
     else:
         req_opts = argparse.Namespace(
@@ -355,7 +368,7 @@ def main() -> int:
                 if (not closed.process_exited or not closed.loose_files_restored or closed.details.get("failures")
                         or not blocker.is_file() or any(p.is_file() for p in user.rglob("*.rec"))):
                     raise RuntimeError("incomplete tactical shutdown or replay guard failure")
-                print(f"[P4] pid={session.pid} private={cfg.isolate_game_desktop} exited=1 rec=0 "
+                print(f"[{'TTC2' if args.tactical_v2 else 'P4'}] pid={session.pid} private={cfg.isolate_game_desktop} exited=1 rec=0 "
                       f"bridge={cfg.expected_hook_sha256}",flush=True)
         except Exception as exc:
             if args.tactical_branch:

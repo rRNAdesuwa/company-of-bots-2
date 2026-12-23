@@ -15,7 +15,7 @@ import isolated_stage
 import smoke_gym as gym
 
 
-def run(folder, *, faction="soviet", observe=None, prepare_profile=None):
+def run(folder, *, faction="soviet", observe=None, prepare_profile=None, scripted_probe=None, probe_bridge=None):
     folder = folder.resolve()
     folder.mkdir(parents=True, exist_ok=False)
     job = folder / "job"
@@ -40,11 +40,18 @@ def run(folder, *, faction="soviet", observe=None, prepare_profile=None):
             probe = ((rt.GYM / "tactical_exec.scar").read_text("utf8") + "\n" +
                      (rt.GYM / "reverse_probe.scar").read_text("utf8") if observe is None else
                      'function Gym_Init() Gym_Log("PROBE_DONE read-only") end\n')
+            if scripted_probe is not None:
+                base, probe = scripted_probe(base)
+            bridge = (probe_bridge or gym.BRIDGE_DLL).resolve(strict=True)
             scar.write_text(base + probe, encoding="utf8")
             manifest = isolated_stage.stage_private(stage, scar, True)
             isolated_stage.select_duel_faction(stage, faction)
             gym.register_battle_build(manifest)
             user = Path(manifest["user_data"])
+            if scripted_probe is not None:
+                blocker = user/"playback"/"temp.rec"/"no_recording"
+                blocker.parent.mkdir(parents=True,exist_ok=False)
+                blocker.touch()
             if observe and prepare_profile:
                 prepare_profile(user)
             cfg = rt.NativeAdapterConfiguration(
@@ -52,7 +59,7 @@ def run(folder, *, faction="soviet", observe=None, prepare_profile=None):
                 arguments=("-multiple_instances", "-userdir", str(user), "-window", "-nomovies",
                            "-refresh", "60", *gym.PRUNE_FLAGS),
                 required_steam_launch_options=("-window", "-nomovies", "-nosound"), launch_via_steam=False,
-                hook_dll=gym.BRIDGE_DLL, expected_hook_sha256=hashlib.sha256(gym.BRIDGE_DLL.read_bytes()).hexdigest(),
+                hook_dll=bridge, expected_hook_sha256=hashlib.sha256(bridge.read_bytes()).hexdigest(),
                 control_pipe_prefix="COH2AILAB_LOOP_CTL_", bootstrap_marker_name=rt.CAPABILITY_MARKER_NAME,
                 session_scar_path=Path(manifest["scar"]), expected_session_scar_sha256=manifest["scar_sha256"],
                 capability_session_observer=True, session_loop=True, hide_game_window=False,
@@ -90,6 +97,8 @@ def run(folder, *, faction="soviet", observe=None, prepare_profile=None):
                     shutil.copy2(user/"warnings.log", job)
                 if not closed.process_exited or not closed.loose_files_restored or closed.details.get("failures"):
                     raise RuntimeError(f"Incomplete shutdown: {closed}")
+                if scripted_probe is not None and (not blocker.is_file() or any(p.is_file() for p in user.rglob("*.rec"))):
+                    raise RuntimeError("Probe replay guard failed")
                 print("owned process exited, files restored", flush=True)
 
 

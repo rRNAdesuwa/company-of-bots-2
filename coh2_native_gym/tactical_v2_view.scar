@@ -1,0 +1,337 @@
+-- Protect one engine read at a time. Keep false distinct from a failed read (nil).
+local function TTC2_Read(fn,...)
+    local ok,value=pcall(fn,...)
+    if ok then return value end
+    return nil
+end
+local function TTC2_Spawned(e)
+    local spawned=e and TTC2_Read(Entity_IsSpawned,e)
+    return spawned==true or spawned==1
+end
+-- A cached flag must still resolve to the same entity before observation or CAP.
+-- Flags and structures have no squad-member life-state requirement.
+local function TTC2_PointPosition(e,id)
+    if not e or not id or TTC2_Read(Entity_GetGameID,e)~=id then return end
+    return TTC2_Read(Entity_GetPosition,e)
+end
+-- Use the same spawned group access as the base gym. Protect the lookup and
+-- visitor together so one stale slot does not hide subsequent producers.
+-- Tactical site searches additionally check the object and require a full scan.
+local function TTC2_Entities(g,visit,validate)
+    local function at(i)
+        local e=EGroup_GetSpawnedEntityAt(g,i)
+        if not e or (validate and not validate(e)) then return nil,false end
+        return visit(e),true
+    end
+    local n,complete=EGroup_CountSpawned(g),true
+    for i=1,n do
+        local ok,value,read=pcall(at,i)
+        if not ok or not read then complete=false
+        elseif value~=nil then return value,complete,n end
+    end
+    return nil,complete,n
+end
+local function TTC2_Squads(g,visit)
+    for i=1,TTC2_Read(SGroup_CountSpawned,g) or 0 do
+        local sq=TTC2_Read(SGroup_GetSpawnedSquadAt,g,i)
+        if sq then pcall(visit,sq) end
+    end
+end
+-- Squad_Count can be positive before the first active state, or while entering
+-- a building. Validate every counted member, then still protect state queries.
+local function TTC2_Members(sq)
+    local n=sq and Squad_Count(sq)
+    if not n or n<=0 then return end
+    local members={}
+    for i=0,n-1 do
+        local e=Squad_EntityAt(sq,i)
+        if not e or not Entity_IsSpawned(e) or (Entity_IsAlive and not Entity_IsAlive(e)) then return end
+        members[i+1]=e
+    end
+    return members
+end
+
+-- One observation snapshot, before the frozen policy. Enemy handles live for one tick only.
+local function TTC2_View(side,short)
+    local V={}
+    local vehicles={
+        t_34_76_squad_mp="t_34_76_mp",t_34_85_squad_mp="t_34_85_mp",
+        ["t-70m_mp"]="t_70m_mp",["su-76m_mp"]="su_76m_mp",["su-85_mp"]="su_85_mp",
+        panzer_iv_squad_mp="panzer_iv_sdkfz_161_mp",stug_iii_squad_mp="stug_iii_g_sdkfz_141_1_mp",
+        ostwind_squad_mp="ostwind_flak_panzer_mp",panther_squad_mp="panther_sdkfz_171_mp",
+        tiger_squad_mp="tiger_sdkfz_181_mp",brummbar_squad_mp="brummbar_sturmpanzer_iv_sdkfz_166_mp",["is-2_mp"]="is-2_heavy_tank_mp"
+    }
+    local guns={["m1942_zis-3_76mm_at_gun_squad_mp"]="m1942_76mm_divisional_gun_zis-3_mp",
+                pak40_75mm_at_gun_squad_mp="pak40_75mm_at_gun_mp"}
+    -- P4's >=100 frontal armour class. Keep the light vehicle reverse list separate.
+    local armored={["isu-152_mp"]=true,["kv-1_mp"]=true,["kv-2_mp"]=true,["kv-8_mp"]=true,
+        panzer_iv_command_squad_mp=true,panzer_iv_ausf_j_ostheer_mp=true,stug_iii_e_squad_mp=true,
+        tiger_ace_squad_mp=true,elefant_squad_mp=true}
+    for bp in pairs(vehicles) do
+        if bp~="t-70m_mp" and bp~="su-76m_mp" then armored[bp]=true end
+    end
+    local mgs={mg42_hmg_mp=.5,m1910_maxim_heavy_machine_gun_mp=math.sqrt(.5)}
+    local smg={pioneer_squad_mp=true,panzer_grenadier_squad_mp=true,assault_grenadier_squad_mp=true}
+    local forts={bunker_mp=true,machine_gun_nest_mp=true,axis_bunker_starting_position_mp=true,
+                 allied_bunker_starting_position_mp=true}
+    local infantry={combat_engineer_squad_mp=true,pioneer_squad_mp=true,conscript_squad_mp=true,
+        grenadier_squad_mp=true,panzer_grenadier_squad_mp=true,penal_battalion_mp=true,
+        guards_troops_mp=true,stormtrooper_squad_mp=true,assault_grenadier_squad_mp=true}
+    local function pos(x,z) return World_Pos(x,0,z) end
+    local function bit(x) return x and 1 or 0 end
+    local function dist(a,b) return math.sqrt((b.x-a.x)^2+(b.z-a.z)^2) end
+    local function unit(a,b)
+        local d=math.max(.001,dist(a,b))
+        return (b.x-a.x)/d,(b.z-a.z)/d
+    end
+    local function dot(a,b,h)
+        local x,z=unit(a,b)
+        return x*h.x+z*h.z
+    end
+    local function ids(t)
+        local out={}
+        for i in pairs(t) do out[#out+1]=i end
+        table.sort(out)
+        return out
+    end
+    local function vector(p)
+        return p and type(p.x)=="number" and type(p.z)=="number"
+    end
+    local function body(a,bp)
+        if a.bodyBP==bp and TTC2_Spawned(a.body) then return a.body end
+    end
+    -- A visible sync entity supplies the heading. A geometric arc is risk, not proof of fire.
+    local function sector(p)
+        for _,e in ipairs(V.arcs) do
+            if dist(e.p,p)<=45 and dot(e.p,p,e.h)>=e.cos-.00001 then return e end
+        end
+    end
+    local function path(a,b,check)
+        local n=math.max(1,math.ceil(dist(a,b)/3))
+        for i=1,n do
+            local q=pos(a.x+(b.x-a.x)*i/n,a.z+(b.z-a.z)*i/n)
+            local hazard=check(q)
+            if hazard then return hazard end
+        end
+    end
+    local function nearest(p,kind)
+        local best,d=nil,999
+        for _,e in ipairs(V.enemies) do
+            local r=dist(p,e.p)
+            if (not kind or e[kind]) and (r<d or (r==d and e.id<best.id)) then best,d=e,r end
+        end
+        return best,d
+    end
+    local function visible(q) return TTC2_Read(Player_CanSeePosition,V.player,q)==true end
+    local function danger(q)
+        if not visible(q) or sector(q) then return true end
+        for _,e in ipairs(V.enemies) do
+            local d=dist(e.p,q)
+            if d<(e.at and 55 or e.armor and 43 or e.fort and 37 or 35) then return true end
+            if d<65 then
+                for _,m in ipairs(e.members) do
+                    if not TTC2_Spawned(m) then return true end
+                    local ok,can=pcall(Entity_CanAttackNow,m,q)
+                    if not ok or can then return true end
+                end
+            end
+        end
+        return false
+    end
+    local function inspect(player,sq,enemy)
+        -- Optional tactical reads must not leak partial state into a decision.
+        if enemy and not Player_CanSeeSquad(player,sq,ANY) then return end
+        local members=TTC2_Members(sq)
+        if not members then return end
+        local active
+        if not enemy then
+            active=TTC2_Read(Squad_GetActiveCommand,sq)
+            if active==nil then return end
+        end
+        local p=Squad_GetPosition(sq)
+        if not vector(p) or (enemy and not Player_CanSeePosition(player,p)) then return end
+        local bp=short(Squad_GetBlueprint(sq))
+        if not bp or bp=="" then return end
+        local a={id=Squad_GetGameID(sq),bp=bp,p=p,n=#members,members=enemy and {} or members,sq=sq,
+                 armor=vehicles[bp]~=nil or armored[bp],armored=armored[bp],at=guns[bp]~=nil,smg=smg[bp],inf=infantry[bp],
+                 gun=guns[bp],bodyBP=vehicles[bp] or guns[bp],mortar=string.find(bp,"mortar",1,true)}
+        if not a.id or a.id<=0 then return end
+        for _,e in ipairs(members) do
+            if not enemy or Player_CanSeeEntity(player,e) then
+                if enemy then a.members[#a.members+1]=e end
+                local name=short(Entity_GetBlueprint(e))
+                if a.bodyBP and name==a.bodyBP then a.body=e end
+                if enemy and mgs[name] and Entity_IsSyncWeapon(e) and not Squad_IsMoving(sq) then
+                    local q,h=Entity_GetPosition(e),Entity_GetHeading(e)
+                    if not vector(q) or not vector(h) then return end
+                    a.arcs=a.arcs or {}
+                    a.arcs[#a.arcs+1]={p=q,h=h,cos=mgs[name],id=a.id}
+                end
+                if (not enemy and a.inf) or bp=="conscript_squad_mp" or bp=="stormtrooper_squad_mp" then
+                    for j=0,Entity_GetWeaponHardpointCount(e)-1 do
+                        local w=short(Entity_GetWeaponBlueprint(e,j))
+                        local function has(k) return string.find(w,k,1,true) end
+                        if has("ppsh") or has("pps_") or has("mp40") or has("mp44") then a.smg=true end
+                        if has("flame") then a.flame=true end
+                        if has("satchel") or has("demolition") then a.demo=true end
+                        if has("panzersch") or has("panzersh") or has("ptrs") or has("bazooka") or has("piat") then a.at=true end
+                    end
+                end
+            end
+        end
+        if not enemy and a.inf then
+            for i=1,Squad_GetSlotItemCount(sq) do
+                local slot=short(Squad_GetSlotItemAt(sq,i))
+                if string.find(slot,"flame",1,true) then a.flame=true end
+                if string.find(slot,"satchel",1,true) or string.find(slot,"demo_charge",1,true) then a.demo=true end
+                if string.find(slot,"panzersch",1,true) or string.find(slot,"panzersh",1,true)
+                   or string.find(slot,"ptrs",1,true) or string.find(slot,"bazooka",1,true)
+                   or string.find(slot,"piat",1,true) then a.at=true end
+            end
+        end
+        a.heavy=a.armor or a.at or a.mortar or a.flame or a.demo
+        if not enemy then
+            a.supp=Squad_GetSuppression(sq) or 0
+            a.suppressed=Squad_IsSuppressed(sq)
+            a.pinned=Squad_IsPinned(sq)
+            a.cover=Squad_GetCoverLevel(sq)
+            a.hp=Squad_GetHealthPercentage(sq)
+            a.max=Squad_GetMax(sq)
+            a.active=active
+            if not a.cover or not a.hp or a.hp<=0 or not a.max or a.max<=0 then return end
+            a.hit=Squad_IsUnderAttack(sq,3)
+            a.retreating=Squad_IsRetreating(sq)
+            a.moving=Squad_IsMoving(sq)
+            a.team=Squad_HasTeamWeapon(sq)
+            a.busy=a.retreating or a.pinned or Squad_IsInHoldEntity(sq) or
+                Squad_IsInHoldSquad(sq) or Squad_IsReinforcing(sq) or Squad_IsUpgradingAny(sq)
+                or a.active==SQUADSTATEID_Ability or a.active==SQUADSTATEID_Construction
+            a.eng=bp=="combat_engineer_squad_mp" or bp=="pioneer_squad_mp"
+        end
+        return a
+    end
+    local function buildings(opp)
+        TTC2_Entities(Player_GetEntities(opp),function(e)
+            if Player_CanSeeEntity(V.player,e) then
+                local p=Entity_GetPosition(e)
+                if not vector(p) or not visible(p) then return end
+                local bp=short(Entity_GetBlueprint(e))
+                if forts[bp] and Entity_GetBuildingProgress(e)>=.999 then
+                    local f={fort=true,bp=bp,id=Entity_GetGameID(e),p=p,members={e},entity=e}
+                    if not f.id then return end
+                    -- Ordinary bunker_mp may be a medical or command bunker.
+                    f.armed=bp~="bunker_mp" or Entity_HasUpgrade(e,BP_GetUpgradeBlueprint("bunker_mg42_addition_mp"))
+                    if f.armed then
+                        local h=Entity_GetHeading(e)
+                        if not vector(h) then return end
+                        V.arcs[#V.arcs+1]={p=p,h=h,cos=math.sqrt(.5),id=f.id}
+                    end
+                    V.enemies[#V.enemies+1]=f
+                end
+            end
+        end)
+    end
+    local function helper(a)
+        return a.eng and not a.busy and not a.hit and not a.suppressed and a.hp>.55 and a.n>=3
+            and ((a.active==SQUADSTATEID_Idle and not a.moving) or
+                (a.active==SQUADSTATEID_AttackMove and not Squad_IsAttacking(a.sq,8)))
+            and not danger(a.p)
+    end
+    local function rally(a)
+        if not a.armor or a.hp<=.26 or a.hp>=.85 or dist(a.p,V.home)<48 then return end
+        local dx,dz=unit(a.p,V.home)
+        local best,cost=nil,999
+        for _,sid in ipairs(V.ids) do
+            local e=V.own[sid]
+            if dist(a.p,e.p)<=65 and TTC2_Read(helper,e) then
+                for _,turn in ipairs({0,.52,-.52}) do
+                    local x,z=dx*math.cos(turn)-dz*math.sin(turn),dz*math.cos(turn)+dx*math.sin(turn)
+                    for _,d in ipairs({30,26,34}) do
+                        local q=pos(a.p.x+x*d,a.p.z+z*d)
+                        local walk=dist(e.p,q)
+                        if walk<cost and walk<=38 and not danger(q) and not path(e.p,q,danger)
+                           and not path(a.p,q,function(p)
+                               local _,r=nearest(p)
+                               return r<math.min(12,a.range-1) or (sector(p) and not a.arc)
+                           end) then
+                            cost,best=walk,{dest=q,helper=sid,target=sid}
+                        end
+                    end
+                end
+            end
+        end
+        return best
+    end
+    local function observe(player,opp,ours,enemies,pts,hq,parts,baseRows)
+        V.player,V.home,V.now=player,hq,World_GetGameTime()
+        V.own,V.enemies,V.arcs,V.ids={},{},{},{}
+        V.points,V.pointPos,V.progress={},{},{}
+        -- Gym base rows are already complete. An unreadable tactical detail
+        -- cannot remove a squad from P4 or make a visible threat look safe.
+        V.incomplete=false
+        local function snapshot(value,id,enemy)
+            local a=TTC2_Read(inspect,player,value,enemy)
+            if a and a.id==id then return a end
+        end
+        for _,id in ipairs(ids(enemies)) do
+            local a=snapshot(enemies[id],id,true)
+            if not a then V.incomplete=true else
+                V.enemies[#V.enemies+1]=a
+                if a.arcs then
+                    for _,arc in ipairs(a.arcs) do V.arcs[#V.arcs+1]=arc end
+                end
+            end
+        end
+        buildings(opp)
+        -- Keep the visible geometry in the demo trace independently of the action mask.
+        for _,m in ipairs(V.arcs) do
+            parts[#parts+1]=string.format("M|%d|%.2f|%.2f|%.5f|%.5f|%.5f|45",
+                m.id,m.p.x,m.p.z,m.h.x,m.h.z,m.cos)
+        end
+        for _,e in ipairs(V.enemies) do
+            if e.fort then
+                parts[#parts+1]=string.format("F|%d|%s|%.2f|%.2f|%d",e.id,e.bp,e.p.x,e.p.z,bit(e.armed))
+            end
+        end
+        for _,id in ipairs(ids(pts)) do
+            local pt=pts[id]
+            local q=TTC2_PointPosition(pt,id)
+            if vector(q) then V.points[id],V.pointPos[id]=pt,q end
+            if V.points[id] and visible(q) then
+                local f=TTC2_Read(Player_GetStrategicPointCaptureProgress,player,pt)
+                if f and f>=-1 and f<=1 then
+                    V.progress[id]=f
+                    parts[#parts+1]=string.format("Q|%d|%.6f",id,f)
+                end
+            end
+        end
+        for _,sid in ipairs(ids(ours)) do
+            local a=snapshot(ours[sid],sid,false)
+            if a then
+                V.own[sid],V.ids[#V.ids+1]=a,sid
+            elseif baseRows then
+                -- Unknown cover, no query, no invented helper or danger flags.
+                parts[#parts+1]="V|"..sid.."|0|0|0|-1|0|0|0|0|0"
+            end
+        end
+        for _,sid in ipairs(V.ids) do
+            local a=V.own[sid]
+            a.near,a.range=nearest(a.p)
+            a.arc=sector(a.p)
+            a.close,a.closeD=nearest(a.p,"smg")
+            a.outmatched=a.inf and not a.team and not a.smg and not a.flame and a.cover<2 and a.closeD<=12
+            a.fort,a.fortD=nearest(a.p,"fort")
+            a.tank,a.tankD=nearest(a.p,"armor")
+            a.heavyTank,a.heavyD=nearest(a.p,"armored")
+            a.rifleRisk=a.inf and not a.heavy and a.fortD<=37
+            a.rally=rally(a)
+            local r=a.rally
+            parts[#parts+1]=string.format("V|%d|%d|%d|%d|%d|%d|%d|%d|%.3f|%.3f",sid,
+                bit(a.suppressed),bit(a.pinned),bit(a.outmatched),a.cover,bit(a.arc),bit(a.rifleRisk and a.fort.armed),
+                r and r.helper or 0,r and r.dest.x or 0,r and r.dest.z or 0)
+        end
+    end
+    V.pos,V.dist,V.unit,V.dot,V.bit,V.idsOf=pos,dist,unit,dot,bit,ids
+    V.body,V.sector,V.path,V.nearest,V.visible,V.danger,V.observe=body,sector,path,nearest,visible,danger,observe
+    return V
+end

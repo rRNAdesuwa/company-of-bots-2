@@ -104,7 +104,7 @@ class RealtimeTests(unittest.TestCase):
         stub = SimpleNamespace(observer_status=lambda _: parse_observer_status(STATUS))
         with patch.object(rt.time, "monotonic", side_effect=[0, 1, 37]), patch.object(rt.time, "sleep"):
             with self.assertRaisesRegex(TimeoutError, "seq=9"):
-                rt._watch(stub, None, log, {"sequence": -1}, "german", 3, 1595, 0)
+                rt._watch(stub, None, log, {"sequence": -1, "model_path": "test"}, "german", 3, 1595, 0)
 
     def test_environment_does_not_leak_to_soviet_or_caller(self):
         with patch.dict(os.environ, COH2_GYM_GERMAN_1V1="old", COH2_GYM_SELFPLAY="1"):
@@ -133,7 +133,8 @@ class RealtimeTests(unittest.TestCase):
             import tactical_ppo_update as ppo
             ppo.initialize(branch, 1)
             log = LOG.replace("GYM_STEP #1", "TACTICAL_LOAD ep=1 fac=1 base=1595 gen=0 sample=0 temp=1.000000\nGYM_STEP #1")
-            log = log.replace("GYM_TRAJ_COMMIT", "TACTICAL_COMMIT ep=1 fac=1 gen=0 decisions=1\nGYM_TRAJ_COMMIT")
+            log = log.replace("GYM_TRAJ_COMMIT", "P4_WINDOW side=german t=80.000 id=1 sid=2 act=0 start=65.000 mask=9 hp0=0.00000000 n0=4 state=short hp1=-1.00000000 n1=-1\nTACTICAL_COMMIT ep=1 fac=1 gen=0 decisions=1\nGYM_TRAJ_COMMIT")
+        log = log.replace("hot-loaded model=test ", f"hot-loaded model={model} ")
         events = []
         config = self.user / "configuration_system.lua"
         config.write_bytes(rt.smoke_gym.TEMPLATE_GFX_CFG.read_bytes())
@@ -222,9 +223,9 @@ class RealtimeTests(unittest.TestCase):
                 self.assertTrue(info["logp_verified"])
                 self.assertFalse(list((self.out/"rt_german_d3/trajs").iterdir()))
 
-    def test_tactical_cli_and_disabled_default(self):
+    def test_tactical_cli_and_enabled_default(self):
         with patch.object(rt, "run_one_realtime") as duel:
-            for argv in (["--tactical-model", "x", "--faction", "soviet"],
+            for argv in (["--no-tactical-branch", "--tactical-model", "x", "--faction", "soviet"],
                          ["--tactical-branch", "--tactical-model", "x"]):
                 with patch.object(sys, "argv", ["rt", *argv]), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
                     rt.main()
@@ -232,7 +233,7 @@ class RealtimeTests(unittest.TestCase):
             with patch.object(sys, "argv", ["rt"]):
                 rt.main()
             self.assertEqual(duel.call_count, 2)
-            self.assertTrue(all(not call.kwargs["tactical_branch"] for call in duel.call_args_list))
+            self.assertTrue(all(call.kwargs["tactical_branch"] for call in duel.call_args_list))
             with patch.object(sys, "argv", ["rt", "--faction", "soviet", "--windowed", "--smoke-seconds", "30",
                                             "--tactical-branch", "--tactical-model", "custom.bin"]):
                 rt.main()
@@ -244,13 +245,15 @@ class RealtimeTests(unittest.TestCase):
 
     def test_tactical_default_faction_and_environment_isolation(self):
         import tactical_ppo_update as ppo
-        with patch.object(rt, "TACTICAL_BEST", self.root), patch.dict(os.environ, COH2_TACTICAL_SAMPLE="1",
+        defaults = {side: self.root/side/ppo.NAME for side in rt.CHAMPIONS}
+        with patch.object(rt, "TACTICAL_BEST", defaults), patch.dict(rt.P4_SHA256), patch.dict(os.environ, COH2_TACTICAL_SAMPLE="1",
                 COH2_TACTICAL_GERMAN="stale", COH2_TACTICAL_SOVIET="stale", COH2_TACTICAL_TEMP="6"):
             for seat, side in enumerate(("soviet", "german")):
                 folder = self.root/side
                 folder.mkdir()
                 path = folder/ppo.NAME
                 ppo.initialize(path, seat)
+                rt.P4_SHA256[side] = hashlib.sha256(path.read_bytes()).hexdigest()
                 info = rt.tactical_weights(side, None)
                 other = "soviet" if seat else "german"
                 with self.assertRaises(ValueError):

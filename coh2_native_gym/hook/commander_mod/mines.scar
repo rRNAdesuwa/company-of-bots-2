@@ -1,0 +1,195 @@
+-- Isolated 1v1 sapper executor. Call tick every simulation step. No remote orders,
+-- instant construction, granted equipment, inventory edits or positive ammo writes.
+local mineSpecs={
+    tm35={"soviet","combat_engineer_squad_mp","soviet_mine_mp",30},
+    demo={"soviet","combat_engineer_squad_mp","demo_charge_mp",65},
+    teller={"german","pioneer_squad_mp","teller_mine_mp",50},
+    field={"german","pioneer_squad_mp","mine_field_mp",15}
+}
+local obstacles={soviet_mine_mp=true,teller_mine_mp=true,demo_charge_mp=true,
+    mine_field_mp=true,mine_field_mine_mp=true,mine_field_border_mp=true}
+local function distance(a,b) return math.sqrt((a.x-b.x)^2+(a.z-b.z)^2) end
+local function owned(p)
+    local g=Player_GetEntities(p)
+    local list={}
+    for i=1,EGroup_CountSpawned(g) do
+        local e=EGroup_GetSpawnedEntityAt(g,i)
+        if obstacles[short(Entity_GetBlueprint(e))] and not World_OwnsEntity(e) and
+           Player_GetID(Entity_GetPlayerOwner(e))==Player_GetID(p) then list[Entity_GetGameID(e)]=e end
+    end
+    return list
+end
+local function near(p,pos,dist,observer)
+    local g=Player_GetSquads(p)
+    for i=1,SGroup_CountSpawned(g) do
+        local s=SGroup_GetSpawnedSquadAt(g,i)
+        if not observer or Player_CanSeeSquad(observer,s,false) then
+            for j=0,Squad_Count(s)-1 do
+                local e=Squad_EntityAt(s,j)
+                if (not observer or Player_CanSeeEntity(observer,e)) and Entity_GetHealth(e)>0 and
+                   distance(Entity_GetPosition(e),pos)<=dist then return s,e end
+            end
+        end
+    end
+end
+local function busy(s)
+    return Squad_IsMoving(s) or Squad_IsUpgradingAny(s) or Squad_IsReinforcing(s)
+        or Squad_GetActiveCommand(s)~=SQUADSTATEID_Idle
+end
+function CMMines(p,other)
+    if World_GetPlayerCount()~=2 or Player_GetTeam(p)==Player_GetTeam(other) then error("mine roster") end
+    local pid=Player_GetID(p)
+    local sg=SGroup_CreateIfNotFound("mine_builder_"..pid)
+    local eg=EGroup_CreateIfNotFound("mine_object_"..pid)
+    local a=nil
+    local detonating={}
+    local function ammo() return Player_GetResource(p,RT_Munition) end
+    local function selectBuilder(s) SGroup_Clear(sg) SGroup_Add(sg,s) return sg end
+    local function danger(s,pos)
+        return Squad_IsPinnedOrSuppressed(s) or Squad_IsRetreating(s) or Squad_IsInHoldEntity(s)
+            or Squad_IsInHoldSquad(s) or Squad_IsUnderAttack(s,5) or Squad_IsAttacking(s,5)
+            or near(other,Squad_GetPosition(s),18,p) or near(other,pos,18,p)
+    end
+    local function check(s,kind,pos)
+        local spec=mineSpecs[kind]
+        if not spec or spec[1]~=Player_GetRaceName(p) then return false,"race" end
+        if not s or World_OwnsSquad(s) or Player_GetID(Squad_GetPlayerOwner(s))~=pid or
+           Squad_Count(s)<1 or short(Squad_GetBlueprint(s))~=spec[2] then return false,"builder" end
+        if a then return false,"pending" end
+        if not pos then return false,"site" end
+        for id,e in pairs(owned(p)) do
+            if distance(pos,Entity_GetPosition(e))<6 then return false,"overlap" end
+        end
+        if ammo()<spec[4] then return false,"ammo" end
+        if danger(s,pos) then return false,"unsafe" end
+        if busy(s) then return false,"busy" end
+        if not Player_CanSeePosition(p,pos) or distance(World_GetNearestInteractablePoint(pos),pos)>0.5 then return false,"site" end
+        local face=World_Pos(pos.x,0,pos.z+8)
+        local group=selectBuilder(s)
+        local eb=BP_GetEntityBlueprint(kind=="demo" and "soviet_mine_mp" or spec[3])
+        if not Player_CanConstructOnPosition(p,group,eb,pos,face) then return false,"site" end
+        local walk=Entity_CalculatePassableSpawnPosition(Entity_GetBlueprint(Squad_EntityAt(s,0)),pos)
+        if not walk or distance(walk,pos)>1.5 then return false,"blocked" end
+        if distance(pos,Squad_GetPosition(s))>(kind=="demo" and 4 or 12) then return false,"range" end
+        if kind=="demo" then
+            local bp=BP_GetAbilityBlueprint("engineer_demo_mp")
+            if not Squad_CanCastAbilityOnPosition(s,bp,pos) then return false,"ability" end
+            return true,bp
+        end
+        if kind=="tm35" and Player_HasUpgrade(p,BP_GetUpgradeBlueprint("sp_mine_upgrade")) then return false,"upgrade" end
+        return true,eb
+    end
+    local function submit(s,kind,pos)
+        local ok,bp=check(s,kind,pos)
+        if not ok then return false,bp end
+        local now=World_GetGameTime()
+        local spec=mineSpecs[kind]
+        a={sid=Squad_GetGameID(s),kind=kind,start=now,last=now,pos=pos,initial=ammo(),income=0,
+          cost=spec[4],bp=spec[3],before=owned(p),seen={},step=now}
+        CMlog("LAY kind="..kind.." "..CMv(p).." sid="..a.sid.." bp="..a.bp.." x="..pos.x.." z="..pos.z)
+        if kind=="demo" then
+            Command_SquadPosAbility(p,sg,pos,bp,false,false)
+        else
+            Command_PlayerSquadConstructBuilding(p,sg,bp,pos,World_Pos(pos.x,0,pos.z+8),false)
+        end
+        return true,"submitted"
+    end
+    local function detonate(id)
+        local e=owned(p)[id]
+        if not e or short(Entity_GetBlueprint(e))~="demo_charge_mp" or Entity_GetHealth(e)<=0 then return false,"absent" end
+        if detonating[id] then return false,"pending" end
+        local pos=Entity_GetPosition(e)
+        if near(p,pos,12,nil) then return false,"friendly" end
+        local s,target=near(other,pos,4,p)
+        if not s then return false,"no_target" end
+        EGroup_Clear(eg)
+        EGroup_Add(eg,e)
+        detonating[id]=true
+        CMlog("DETONATE "..CMv(p).." eid="..id.." target="..Squad_GetGameID(s).." hp="..Squad_GetHealth(s)..
+            " dist="..distance(pos,Entity_GetPosition(target)).." friendly12=false ready="..tostring(Entity_IsDemolitionReady(e)))
+        Cmd_DetonateDemolitions(p,eg,false)
+        return true,"requested"
+    end
+    local function tick(cancel)
+        if not a then return end
+        local now=World_GetGameTime()
+        a.income=a.income+Player_GetResourceRate(p,RT_Munition)*(now-a.last)
+        a.last=now
+        local s=nil
+        local g=Player_GetSquads(p)
+        for i=1,SGroup_CountSpawned(g) do
+            local q=SGroup_GetSpawnedSquadAt(g,i)
+            if Squad_GetGameID(q)==a.sid then s=q end
+        end
+        local elapsed=now-a.start
+        local net=a.initial+a.income-ammo()
+        local objects=owned(p)
+        local found=nil
+        local products=0
+        for id,e in pairs(objects) do
+            local bp=short(Entity_GetBlueprint(e))
+            local pos=Entity_GetPosition(e)
+            local d=distance(a.pos,pos)
+            if not a.before[id] and d<16 then
+                local progress=Entity_GetBuildingProgress(e)
+                if not a.seen[id] or a.seen[id]~=math.floor(progress*3) then
+                    CMlog("OBJECT kind="..a.kind.." bp="..bp.." owner="..pid.." eid="..id.." progress="..progress..
+                        " hp="..Entity_GetHealth(e).." x="..pos.x.." z="..pos.z.." net="..net)
+                    a.seen[id]=math.floor(progress*3)
+                end
+                if bp==a.bp and d<3 and (not a.eid or a.eid==id) then found=e a.eid=id end
+                if a.kind=="field" and bp=="mine_field_mine_mp" and Entity_GetHealth(e)>0 then products=products+1 end
+            end
+        end
+        if found and not a.paid and not a.cancel then
+            if math.abs(net-a.cost)<0.08 then
+                a.paid="native"
+            elseif a.kind~="demo" and math.abs(net)<0.08 and ammo()>=a.cost then
+                local m=ammo()
+                Player_AddResource(p,RT_Munition,-a.cost)
+                if math.abs(m-ammo()-a.cost)>0.01 then error("mine charge") end
+                a.paid="scar"
+            else error("ambiguous payment "..net) end
+            CMlog("MINE_COST kind="..a.kind.." "..CMv(p).." eid="..a.eid.." source="..a.paid.." price="..a.cost)
+            net=a.initial+a.income-ammo()
+        end
+        if found and a.kind~="demo" and Entity_GetBuildingProgress(found)~=(a.progress or -1) then
+            a.progress=Entity_GetBuildingProgress(found)
+            a.step=now
+        end
+        local complete=found and a.kind~="field" and (Entity_GetBuildingProgress(found)>=1 or
+            (a.kind=="demo" and elapsed>=10.5 and Entity_GetHealth(found)>0 and s and
+             not Squad_IsDoingAbility(s,BP_GetAbilityBlueprint("engineer_demo_mp")))) or products>=4
+        if complete and a.paid then
+            if not a.built then a.built=now end
+            if not s or not busy(s) or now-a.built>4 then
+                if s and busy(s) then Cmd_Stop(selectBuilder(s)) end
+                if math.abs(net-a.cost)>0.12 then error("net cost mismatch "..net) end
+                local out=a
+                a=nil
+                CMlog("BUILT kind="..out.kind.." "..CMv(p).." eid="..out.eid.." sid="..out.sid..
+                    " net="..net.." children="..products.." duration="..elapsed.." idle="..tostring(s and not busy(s)))
+                return "built",out
+            end
+        elseif not a.cancel and (cancel or not s or danger(s,a.pos) or elapsed>42 or
+                (a.kind~="demo" and now-a.step>10) or (a.eid and not found and products==0)) then
+            if s and not Squad_IsRetreating(s) and (cancel or Squad_IsDoingAbility(s,BP_GetAbilityBlueprint("engineer_demo_mp")) or
+                SGroup_IsConstructingBuilding(selectBuilder(s),false) or elapsed>10) then Cmd_Stop(selectBuilder(s)) end
+            if found and a.kind~="demo" and Entity_GetBuildingProgress(found)<1 and a.paid then
+                EGroup_Clear(eg)
+                EGroup_Add(eg,found)
+                Command_Entity(p,eg,CMD_Destroy)
+            end
+            a.cancel=now
+            CMlog("ABORT kind="..a.kind.." eid="..tostring(a.eid).." "..CMv(p))
+        end
+        if a and a.cancel and now-a.cancel>2 then
+            local out=a
+            a=nil
+            CMlog("ABORT_CHECK kind="..out.kind.." net="..net.." absent="..tostring(not found).." "..CMv(p))
+            if math.abs(net)>0.12 or found then error("mine cancel unresolved") end
+            return "aborted",out
+        end
+    end
+    return {check=check,submit=submit,tick=tick,detonate=detonate,objects=function() return owned(p) end}
+end

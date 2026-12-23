@@ -1,0 +1,103 @@
+-- Values at indices 160..183 of every conditional decision.
+local severe={"vehicle_damage_engine","vehicle_damage_engine_incremental","vehicle_damage_engine_rear",
+    "vehicle_damage_engine_rear_ramming","vehicle_damage_engine_snare","vehicle_destroy_engine",
+    "vehicle_destroy_engine_rear","vehicle_light_damage_engine","vehicle_light_damage_engine_rear",
+    "vehicle_light_destroy_engine","vehicle_light_destroy_engine_rear","vehicle_destroy_maingun",
+    "vehicle_destroy_maingun_croc","vehicle_destroy_maingun_ramming","vehicle_lose_treads_or_wheels"}
+local function critical(a)
+    if not a.armor then return false,false end
+    local any=TTC2_Read(Squad_HasAnyCritical,a.sq)
+    if any==false then return false,true end
+    local e=a.members[1]
+    local known=true
+    for _,name in ipairs(severe) do
+        local bp=TTC2_Read(BP_GetCriticalBlueprint,name)
+        local has=TTC2_Read(Entity_HasCritical,e,bp)
+        if has==true then return true,true end
+        if not bp or has~=false then known=false end
+    end
+    return false,known
+end
+local function full(a)
+    local bad,known=critical(a)
+    return a.hp>=.995 and known and not bad
+end
+local function lethal(a)
+    return a and (a.retreating or a.hit and (a.hp<=.20 or a.n<=1 and not a.armor or a.armor and a.hp<=.26 and a.range<30))
+end
+-- Local attributes. The entity projectile callback gives (shell, shooter, target).
+-- Use the conservative base reload maximum. Veterancy, stuns and aim can vary.
+local gunsV2={
+    stug_iii_squad_mp={"kwk_40_75mm_panzeriv_tank_gun_mp",5.5,160,50},
+    panzer_iv_squad_mp={"kwk_40_75mm_panzeriv_tank_gun_mp",5.7,160,40},
+    panzer_iv_command_squad_mp={"kwk37_panzeriv_stubby_mp",3.9,80,40},
+    t_34_76_squad_mp={"soviet_76mm_tank_shell_mp",6.1,160,40},
+    t_34_85_squad_mp={"d5_85mm_tank_gun",6.3,160,40}
+}
+local function ballistic(p,d,moving)
+    if d>p[4] then return 0 end
+    local i=d<=p[2] and 1 or 2
+    local j=i+(moving and 7 or 4)
+    local w=math.min(1,math.max(0,(d-p[i])/(p[i+1]-p[i])))
+    return p[j]+(p[j+1]-p[j])*w
+end
+local function inspectArms(a)
+    if a.weapons then return end
+    a.weapons={}
+    if a.armor then return end
+    for _,member in ipairs(a.members or {}) do
+        local n=TTC2_Read(Entity_GetWeaponHardpointCount,member) or 0
+        for i=0,n-1 do
+            local w=TTC2_Read(Entity_GetWeaponBlueprint,member,i)
+            local profile=w and profiles[TTC2_Read(short,w)]
+            if profile then a.weapons[#a.weapons+1]=profile break end
+        end
+    end
+end
+local function firepower(a,d)
+    if not a then return 0 end
+    local close=math.max(0,math.min(1,(30-d)/22))
+    local factor=a.flame and (d<20 and 2 or .25) or a.smg and (.28+2.2*close) or (.80+.28*close)
+    inspectArms(a)
+    local estimate=0
+    for _,w in ipairs(a.weapons) do estimate=estimate+ballistic(w,d,a.moving) end
+    local count=#(a.members or {})
+    if count==0 then count=a.n or 1 end
+    local unknown=math.max(0,count-#a.weapons)
+    return (estimate+unknown*factor*2.4*(a.moving and (a.smg and .225 or .5) or 1))*
+           (a.suppressed and .3 or 1)*(1+.08*(TTC2_Read(Squad_GetVeterancyRank,a.sq) or 0))
+end
+local function relative(a,b,d)
+    local ours=firepower(a,d)*(1-(b.cover or 0)*.19)
+    local theirs=firepower(b,d)*(1-(a.cover or 0)*.19)
+    return (ours-theirs)/math.max(1,ours+theirs)
+end
+local function combatFeatures(a,b,book)
+    local d=b and dist(a.p,b.p) or 999
+    local now=World_GetGameTime()
+    local bad,known=critical(a)
+    local hp=b and b.hp or 0
+    local left=b and b.life
+    local main=gunsV2[a.bp]
+    local damage=main and main[3] or 0
+    local delta=b and relative(a,b,d) or 0
+    local near=b and relative(a,b,8) or 0
+    local geom=b and a.members[1] and TTC2_Read(Entity_CanAttackNow,a.members[1],b.p)
+    local elapsed=book.shots[a.id] and now-book.shots[a.id]
+    local reload=main and main[2]
+    local est=elapsed and reload
+    local p=V.player
+    return {bit(delta>0 and d<=35),near,delta,b and relative(a,b,d-5) or 0,b and relative(a,b,d+5) or 0,
+        bit(b and #a.weapons>0 and #b.weapons>0),bit(bad),bit(known),bit(a.armor and a.hp<.995),
+        bit(book.locks[a.id]),hp,bit(b and b.armor),bit(b and hp<=.25),bit(b and hp<=.30),
+        left and main and math.max(-1,math.min(1,(damage-left)/320)) or 0,bit(left and main),
+        bit(geom),bit(est and elapsed>=reload and geom),bit(est),est and math.min(elapsed/reload,1) or 0,
+        math.min(Player_GetResource(p,RT_Command)/12,1),math.min(Player_GetResource(p,RT_Manpower)/600,1),
+        math.min(Player_GetResource(p,RT_Munition)/180,1),math.min(Player_GetResource(p,RT_Fuel)/180,1)}
+end
+local book={locks={},shots={},ready=false}
+local function extend(features,a,b)
+    local more=combatFeatures(a,b,book)
+    for i=1,24 do features[48+i]=more[i] end
+    return features
+end

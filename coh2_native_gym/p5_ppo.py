@@ -20,23 +20,49 @@ N=97961
 OPT_SIZE=24+8*N+12*((116+2)*64+1+(92+2)*48+1)+4
 
 
+def _check_metadata(h,r):
+    d=r['roster']
+    tag=f'V4 metadata/command {d["episode_id"]} map={d["map_id"]}'
+    need(r['winner'] in (0,1),f'{tag} observer winner={r["winner"]} expected=0 or 1')
+    for name,actual,expected in (
+        ('magic',h[0],0x47594d34),('faction',h[1],HOSTS.index(d['host'])),('diff',h[2],3),
+        ('winner',h[3],1 if r['winner']==0 else -1),('vp',h[4:6],tuple(r['vp'])),
+        ('map_idx',h[23],MAPS.index(d['map_id'])),('worker_id',h[24],0),
+        ('episode_id',h[25],1),('gen',h[26],r['gen'])):
+        need(actual==expected,f'{tag} {name}={actual} expected={expected}')
+    need(all(0<=x<=500 for x in h[4:6]),f'{tag} vp={h[4:6]} outside [0,500]')
+    need(h[6]>0,f'{tag} game_sec={h[6]} expected >0')
+    if h[18]<=0 or h[19]!=0:
+        checked='' if d['legacy'] else f' P5_END.checked={r.get("P5_END",{}).get("checked")}'
+        raise ValueError(f'{tag} cmd_ok={h[18]} cmd_fail={h[19]}{checked} expected cmd_ok>0 cmd_fail=0')
+    for name,actual,expected in zip(GROUPS[:4],h[27:31],TEMPS,strict=True):
+        need(abs(actual-expected)<=1e-6,f'{tag} temp_{name}={actual} expected={expected}')
+    # VP and temperatures are already bounded. Name the remaining float fields.
+    bad=np.flatnonzero(~np.isfinite(h))
+    if bad.size:
+        i=bad[0]
+        fields={6:'game_sec',20:'t3_sec',21:'t4_sec',22:'fuel_earned',31:'total_reward'}
+        field=fields.get(i,f'header[{i}]')
+        raise ValueError(f'{tag} {field}={h[i]} expected finite')
+
+
 def v4(data,r):
     d=r['roster']
     validate(d)
     need(r['passed'] and r['clean'] and r['exited'] and r['isolated'] and r['auth']>=3
          and r['blocker'] and not r['rec'] and hashed(data)==r['traj_sha'],'episode evidence')
     h=HEADER.unpack_from(data)
-    need(h[:4]==(0x47594d34, HOSTS.index(d['host']), 3, 1 if r['winner']==0 else -1)
-         and h[4:6]==tuple(r['vp']) and all(0<=x<=500 for x in h[4:6])
-         and h[6]>0 and h[18]>0 and h[19]==0 and h[23:27]==(MAPS.index(d['map_id']),0,1,r['gen'])
-         and np.allclose(h[27:31],TEMPS,atol=1e-6,rtol=0) and np.isfinite(h).all(),'V4 metadata/command')
+    _check_metadata(h,r)
     m,i,p=h[7:10]
     need(0<m<=20000 and 0<=i<=100000 and 0<=p<=40000 and len(data)==128+660*m+444*i+1556*p,
          'V4 bounds or tail')
     if not d['legacy']:
-        need(m==r['P5_WIRE']['frames']==r['P5_END']['frames'] and h[18]==r['P5_END']['checked']
-             and not r['P5_WIRE']['failed'] and not r['P5_END']['ally_cmd_blocked']
-             and h[14]==r['units_seen'],'wire/receipt disagreement')
+        wire,end=r['P5_WIRE'],r['P5_END']
+        for name,actual,expected in (
+            ('P5_WIRE.frames',wire['frames'],m),('P5_END.frames',end['frames'],m),
+            ('P5_END.checked',end['checked'],h[18]),('P5_WIRE.failed',wire['failed'],0),
+            ('P5_END.ally_cmd_blocked',end['ally_cmd_blocked'],0),('units_seen',r['units_seen'],h[14])):
+            need(actual==expected,f'wire/receipt disagreement {d["episode_id"]} {name}={actual} expected={expected}')
     def rows(offset,count,width,timecol):
         floats=np.frombuffer(data,'<f4',count*width,offset).reshape(count,width)
         ints=floats.view('<i4')
@@ -78,6 +104,53 @@ def regions():
     return g
 
 
+def rollout_stats(data,opt=None):
+    """Summarize a validated V4 before deletion. Diagnostic only, no optimizer writes."""
+    m,i,p=HEADER.unpack_from(data)[7:10]
+    a=np.frombuffer(data,'<f4',165*m,128).reshape(m,165)
+    u=np.frombuffer(data,'<f4',111*i,128+660*m).reshape(i,111)
+    q=np.frombuffer(data,'<f4',389*p,128+660*m+444*i).reshape(p,389)
+    b,v,w=(x.view('<i4') for x in (a,u,q))
+
+    def stats(x):
+        if not len(x):
+            return dict(n=0)
+        return dict(n=len(x),mean=x.mean(axis=0,dtype=np.float64).tolist(),
+                    std=x.std(axis=0,dtype=np.float64).tolist())
+
+    legal=np.arange(20)<w[:,45,None]
+    info=dict(mac=stats(a[:,:52]),mic=stats(u[:,1:49]),
+              pt=stats(q[:,46:366].reshape(p,20,16)[legal]),
+              step_reward=stats(a[:,164]),mic_bonus=stats(u[:,110]),pt_bonus=stats(q[:,388]),
+              orders=np.bincount(v[:,108],minlength=12).tolist())
+    if opt is None:
+        return info
+    # Match native_ppo_update.c V4 targets on the pre-update critic. NumPy's
+    # float reductions may differ slightly. Report raw advantages before the
+    # native, batch-wide normalization, on each head's decision mask only.
+    cw=np.frombuffer(opt.read_bytes(),'<f4',118*64+1,24+8*N)
+    hidden=np.tanh(a[:,:116]@cw[:116*64].reshape(64,116).T+cw[116*64:117*64])
+    values=hidden@cw[117*64:-1]+cw[-1]
+    adv=np.empty(m,dtype=np.float64)
+    gae=full=next_value=0.
+    for j in reversed(range(m)):
+        reward=float(a[j,164])
+        value=float(values[j])
+        full+=reward
+        gae=reward+.999*next_value-value+.999*.994*gae
+        adv[j]=.8*gae+.2*(full-value)
+        next_value=value
+    def local(t,bonus):
+        idx=np.maximum(0,np.searchsorted(a[:,117],t+np.float32(.05),side='right')-1)
+        return adv[idx]+bonus
+    order=v[:,95]
+    info.update(critic_half_mse_before=float(.5*np.mean(adv**2)),mac_return=stats(adv+values),
+                raw_adv=dict(mac=stats(adv[b[:,118]>1]),gate=stats(adv[b[:,161]!=0]),
+                             mic=stats(local(u[:,94],u[:,110])[(order&(order-1))!=0]),
+                             pt=stats(local(q[:,44],q[:,388])[w[:,45]>1])))
+    return info
+
+
 def opt_state(path):
     if path is None:
         return np.zeros(5,np.int32),np.zeros((2,N),np.uint32)
@@ -98,7 +171,10 @@ def check_frozen(before,after,opt0,opt1,mults,steps):
     next_clock,next_state=opt_state(opt1)
     need(np.array_equal(next_clock-clock,steps) and not np.array(steps)[frozen[:5]].any()
          and np.array_equal(state[:,frozen[g]],next_state[:,frozen[g]]),'frozen optimizer drift')
-    return dict(changed=dict(zip(GROUPS,changed.tolist())),frozen=int(frozen[g].sum()),
+    delta=new.view('<f4').astype(np.float64)-old.view('<f4')
+    drift={name:dict(l2=float(np.linalg.norm(delta[g==j])),max_abs=float(abs(delta[g==j]).max()))
+           for j,name in enumerate(GROUPS)}
+    return dict(changed=dict(zip(GROUPS,changed.tolist())),drift=drift,frozen=int(frozen[g].sum()),
                 clocks_before=clock.tolist(),clocks_after=next_clock.tolist(),frozen_delta=0,
                 frozen_adam_delta=0)
 
@@ -118,7 +194,7 @@ def outer_kl(parent,child,files,expected,limit):
     return dict(zip(GROUPS,values))
 
 
-def update(folder,host,model,sha,opt,records,mults,lr,epochs,*,smoke=False):
+def update(folder,host,model,sha,opt,records,mults,lr,epochs,source=None,*,smoke=False):
     """Writes only a new candidate. Caller owns the temporary batch directory."""
     folder=folder.resolve()
     need(folder.is_relative_to(ROOT) and folder.relative_to(ROOT).parts[0].startswith('.gym_pool_p5_'),
@@ -140,6 +216,7 @@ def update(folder,host,model,sha,opt,records,mults,lr,epochs,*,smoke=False):
     total=np.zeros(4,dtype=int)
     old=total.copy()
     legacy=[]
+    duels={}
     try:
         for k,(r,path) in enumerate(records):
             d=r['roster']
@@ -154,6 +231,8 @@ def update(folder,host,model,sha,opt,records,mults,lr,epochs,*,smoke=False):
             if d['legacy']:
                 old+=info['decisions']
                 legacy.append(dest)
+            elif d['active_per_team']==1:
+                duels.setdefault(d['slots'][1]['race'],[]).append((dest,info['decisions']))
         active=np.array(mults)>0
         need((total[active]>0).all() and len(paths)>0,'empty learning group')
         if not smoke:
@@ -180,6 +259,16 @@ def update(folder,host,model,sha,opt,records,mults,lr,epochs,*,smoke=False):
             frozen,signature=CHAMP[host]
             weights(frozen,host,signature)
             audit['champion_kl']=outer_kl(frozen,child,legacy,old,.01)
+            if source is not None:
+                # Same sampled states, fixed segment origin. Keep the existing
+                # champion and per-step gates separate from these diagnostics.
+                weights(source.model,host,source.sha)
+                audit['source_sha']=source.sha
+                audit['source_kl']={'old':audit['old_kl'] if source.sha==sha else
+                                    outer_kl(source.model,child,legacy,old,np.inf)}
+                for race,items in duels.items():
+                    files,counts=zip(*items)
+                    audit['source_kl'][race]=outer_kl(source.model,child,files,np.sum(counts,axis=0),np.inf)
         return audit
     finally:
         for file in paths:

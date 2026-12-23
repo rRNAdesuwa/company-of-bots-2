@@ -1,0 +1,95 @@
+-- Native conditional draws share the latest recurrent macro/micro state.
+local function choose(k,a,b,why,preview)
+    local x={}
+    for i=1,48 do x[i]=0 end
+    x[1],x[2],x[3],x[6],x[7]=a.hp,a.n/math.max(1,a.max),a.supp,a.cover/2,bit(a.hit)
+    x[11],x[17],x[18],x[19]=math.min(1,a.range/60),bit(a.inf),bit(a.eng),bit(a.armor)
+    -- Family-specific context. Keep the funding preview and paid
+    -- choice on the same features. A screen or a stationary target
+    -- changes the learned odds but does not command an action.
+    if k==14 then x[12]=bit(CMfind(V.player,"panzer_iv_squad_mp") or
+                             CMfind(V.player,"panzer_iv_command_squad_mp")) end
+    if k==22 then x[12]=bit(b and (b.team or not b.moving)) end
+    if k==23 then x[12]=bit(a.range<=8) end
+    if k==11 then x[12]=bit(Player_GetResource(V.player,RT_Fuel)>=115) end
+    if k==8 or k==9 then
+        -- Do not bid for another copy. Specialise against a visible
+        -- vehicle or a firing position that has actually pinned a squad.
+        local squad=k==8 and "guards_troops_mp" or "hm-120_38_mortar_squad_mp"
+        if book.mediumSeen and not CMfind(V.player,squad) and Player_GetCurrentPopulation(V.player,CT_Personnel)>=30 then
+            for _,v in pairs(V.own) do
+                if k==8 and v.heavyTank and (v.heavyD or 1e6)<=42 or
+                   k==9 and v.arc and v.suppressed and not v.retreating then
+                    x[12]=1 break
+                end
+            end
+        end
+    end
+    if k==15 and V2Cash.available(V.player,210,0,140,15) then
+        for _,v in pairs(V.own) do
+            if v.inf and v.n<v.max and v.n>=2 and not v.retreating and dist(v.p,V.home)>60 then
+                x[12]=1 break
+            end
+        end
+    end
+    if k==13 then
+        local armor=CMfind(V.player,"panzer_iv_squad_mp")
+        local fuel=Player_GetResource(V.player,RT_Fuel)
+        x[12]=bit(armor and book.st.v2Buildings.schweres_kriegswerk_mp or
+            not armor and fuel>=100 and fuel<120 and
+            Player_GetResourceRate(V.player,RT_Fuel)<.25)
+    end
+    if k==10 then x[12]=bit(b and b.hp<.65 and a.range<=40) end
+    if k==12 or k==17 then x[12]=bit(a.hp<.65 and not a.hit) end
+    if k==16 then x[12]=bit(not a.moving and Player_GetResource(V.player,RT_Munition)>=105) end
+    if k>=18 and k<=21 then
+        local id=point(a,nil)
+        local objective=V.pointKind[id]
+        local need=(k==19 or k==21) and 3 or 1
+        x[12]=bit(id>0 and objective==need and dist(a.p,V.pointPos[id])<=12 and
+            (side=="soviet" or book.st.v2Buildings.hintere_panzerwerk_mp) and
+            Player_GetResource(V.player,RT_Munition)>=(k==19 and 110 or 85))
+    end
+    x[27],x[28]=bit(a.smg),bit(a.active==SQUADSTATEID_Capture)
+    x[36],x[37]=math.min(1,dist(a.p,V.home)/150),math.min(1,World_GetGameTime()/600)
+    local mask=1+2^k
+    extend(x,a,b)
+    if preview then
+        return send("B|"..a.id.."|"..mask.."|0|"..a.hp.."|"..table.concat(x,"|"))=="1"
+    end
+    local response=split(send("D|"..a.id.."|"..mask.."|0|"..a.hp.."|"..table.concat(x,"|")),"|")
+    local id,act=tonumber(response[1]),tonumber(response[2])
+    if not id or (act~=0 and act~=k) then error("FATAL_V2_DRAW") end
+    local r={id=id,sid=a.id,act=act,start=World_GetGameTime(),target=b and b.id or 0}
+    log(r,"PICK",string.format("bp=%s mask=%d base=%s logp=%s adv=%d close=%.3f critical=%d known=%d targetHP=%.4f geom=%d readyEst=%d readyKnown=%d",
+        a.bp,mask,why,response[3],x[49],x[50],x[55],x[56],x[59],x[65],x[66],x[67]))
+    watch(r,a,0,mask)
+    return r
+end
+local function forget(sid)
+    if not V.own[sid] then return end
+    ack(sid,9,0)
+    previous[sid],issued[sid]=nil,nil
+    local st=book.st
+    st.issued[sid]=nil
+    for pt,owner in pairs(st.participated) do if owner==sid then st.participated[pt]=nil end end
+end
+local function start(p,q,st)
+    book.p,book.q,book.st=p,q,st
+    if CM_DUAL then
+        function V2FixtureDecision(k,sid)
+            local a=V.own[sid] or V.own[V.ids[1]]
+            if not a then error("probe actor absent") end
+            local r=choose(k,a,a.near,"probe")
+            emit("V2_FIXTURE id="..r.id.." sid="..r.sid.." act="..r.act)
+            if r.act>0 then
+                result(r,1,"fixture_dispatch")
+                -- Standalone evidence validator checks the actual engine effect.
+                book.fixture=book.fixture or {}
+                book.fixture[#book.fixture+1]=r
+            end
+            return r.act==k
+        end
+    end
+    if not CM_DUAL or CM_PLAN=="combat" then V2StartTicks() end
+end

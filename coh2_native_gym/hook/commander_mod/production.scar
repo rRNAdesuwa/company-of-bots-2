@@ -1,0 +1,245 @@
+-- Ordinary base construction has no cost argument. Test its actual first tick
+-- balance and charge only an unpaid, verified base foundation at its full price.
+-- Production, upgrades and abilities are never manually billed. One separate
+-- designated construction case is the gun plus crew. Uncertain payment stops the probe.
+local prices={barracks_mp={160,10},motorpool_mp={200,75},tank_depot_mp={280,100},hintere_panzerwerk_mp={140,0},howitzer_105mm_le_fh18_mp={400,50}}
+local function battery(p,site,id)
+    local sg=Player_GetSquads(p)
+    for i=1,SGroup_CountSpawned(sg) do
+        local s=SGroup_GetSpawnedSquadAt(sg,i)
+        if short(Squad_GetBlueprint(s))=="howitzer_105mm_le_fh18_artillery_mp" and
+           Player_GetID(Squad_GetPlayerOwner(s))==Player_GetID(p) and (not id or Squad_GetGameID(s)==id) then
+            local gun,crew=nil,0
+            for j=0,Squad_Count(s)-1 do
+                local e=Squad_EntityAt(s,j)
+                local bp=short(Entity_GetBlueprint(e))
+                if bp=="howitzer_105mm_le_fh18_mp" then gun=e end
+                if bp=="howitzer_crew_mp" then crew=crew+1 end
+            end
+            if gun and Player_GetID(Entity_GetPlayerOwner(gun))==Player_GetID(p) then
+                local pos=Entity_GetPosition(gun)
+                if not site or ((pos.x-site.x)^2+(pos.z-site.z)^2<64 and crew==4) then return gun,s,crew end
+            end
+        end
+    end
+end
+function CMsettle(p,r,now)
+    local a=r.placement
+    if not a then return end
+    local debit=a.money-Player_GetResource(p,RT_Manpower)
+    local oil=a.fuel-Player_GetResource(p,RT_Fuel)
+    local dt=now-a.start
+    a.mpIn=(a.mpIn or 0)+(now-(a.prev or a.start))*Player_GetResourceRate(p,RT_Manpower)
+    a.fuIn=(a.fuIn or 0)+(now-(a.prev or a.start))*Player_GetResourceRate(p,RT_Fuel)
+    a.prev=now
+    local mp=debit+a.mpIn
+    local fu=oil+a.fuIn
+    local found=nil
+    local eg=Player_GetEntities(p)
+    for i=1,EGroup_CountSpawned(eg) do
+        local e=EGroup_GetSpawnedEntityAt(eg,i)
+        if short(Entity_GetBlueprint(e))==a.bp and Entity_GetBuildingProgress(e)<1 and
+           Player_GetID(Entity_GetPlayerOwner(e))==Player_GetID(p) then
+            local pos=Entity_GetPosition(e)
+            if (pos.x-a.pos.x)^2+(pos.z-a.pos.z)^2<64 then found=e end
+        end
+    end
+    if a.key=="G2" then
+        local squad,crew
+        found,squad,crew=battery(p,a.pos,nil)
+        if found then
+            r.battery=Squad_GetGameID(squad)
+            r.crewCost={start=now,builder=a.builder,price={a.mp,a.fu}}
+            CMlog("BATTERY "..CMv(p).." sid="..r.battery.." eid="..Entity_GetGameID(found).." crew="..crew)
+        end
+    end
+    if not found and dt<(a.key=="G2" and 65 or 18) then return end
+    CMlog("FOUNDATION key="..a.key.." "..CMv(p).." dt="..dt.." measured="..mp..","..fu..
+        " eid="..tostring(found and Entity_GetGameID(found)))
+    if not found then error("missing foundation "..a.bp) end
+    if math.abs(mp-a.mp)<0.1 and math.abs(fu-a.fu)<0.1 then
+        CMlog("NATIVE_BUILD key="..a.key.." "..CMv(p))
+    elseif prices[a.bp] and math.abs(mp)<0.1 and math.abs(fu)<0.1 then
+        local v=prices[a.bp]
+        local m=Player_GetResource(p,RT_Manpower)
+        local f=Player_GetResource(p,RT_Fuel)
+        if m<v[1] or f<v[2] or v[1]~=a.mp or v[2]~=a.fu then error("invalid settlement") end
+        if a.key=="G2" then r.crewCost.manual=true end
+        Player_AddResource(p,RT_Manpower,-v[1])
+        if v[2]>0 then Player_AddResource(p,RT_Fuel,-v[2]) end
+        CMlog((a.key=="G2" and "SCAR_GUN_COST key=" or "SCAR_BASE_COST key=")..a.key.." "..CMv(p).." price="..v[1]..","..v[2])
+        if math.abs(m-Player_GetResource(p,RT_Manpower)-v[1])>0.01 or
+           math.abs(f-Player_GetResource(p,RT_Fuel)-v[2])>0.01 then error("incorrect payment") end
+    else
+        error("construction cost unconfirmed "..a.key.." mp="..mp.." fu="..fu)
+    end
+    if a.key=="G2" then r.gun=Entity_GetGameID(found) end
+    r.placement=nil
+end
+-- Only a verified unfinished battery may enter cancellation. Freeze this player's
+-- purchases until its exact native refund is known.
+local function gunCancel(p,r,now,s,gun)
+    local a=r.crewCost
+    local q=r.refund
+    if not q then
+        if not a.manual or not gun or Entity_GetBuildingProgress(gun)>=1 then error("invalid cancellation") end
+        q={start=now,prev=now,mp=Player_GetResource(p,RT_Manpower),fu=Player_GetResource(p,RT_Fuel),
+           sid=r.battery,eid=r.gun,inMP=0,inFuel=0,pop=Player_GetCurrentPopulation(p,CT_Personnel)}
+        r.refund=q
+        CMlog("CANCEL "..CMv(p).." eid="..r.gun.." sid="..r.battery.." progress="..Entity_GetBuildingProgress(gun))
+        local g=SGroup_CreateIfNotFound("cm_gun_cancel")
+        SGroup_Clear(g)
+        SGroup_Add(g,s)
+        Command_Squad(p,g,SCMD_Destroy,false)
+        CMlog("CANCEL_RETURN "..CMv(p))
+        return
+    end
+    q.inMP=q.inMP+(now-q.prev)*Player_GetResourceRate(p,RT_Manpower)
+    q.inFuel=q.inFuel+(now-q.prev)*Player_GetResourceRate(p,RT_Fuel)
+    q.prev=now
+    if now-q.start<2 then return end
+    if gun or Squad_IsValid(q.sid) or Entity_IsValid(q.eid) then
+        if now-q.start>10 then error("cancellation unconfirmed") end
+        return
+    end
+    local m=Player_GetResource(p,RT_Manpower)
+    local f=Player_GetResource(p,RT_Fuel)
+    local nativeMP=m-q.mp-q.inMP
+    local nativeFuel=f-q.fu-q.inFuel
+    CMlog("CANCEL_GONE "..CMv(p).." eid="..q.eid.." sid="..q.sid.." mp_delta="..nativeMP.." fuel_delta="..nativeFuel)
+    -- SCMD_Destroy natively refunds the entire team weapon and crew. Never
+    -- issue a second credit, even on an ambiguous transaction.
+    if math.abs(nativeMP-400)>0.15 or math.abs(nativeFuel-50)>0.15 or
+        a.refunded or not a.manual or a.price[1]~=400 or a.price[2]~=50 then error("unexpected refund") end
+    a.refunded=true
+    CMlog("REFUNDED "..CMv(p).." eid="..q.eid.." extra=0,0")
+    r.cancelled=true
+    r.refund=nil
+    r.gun=nil
+    r.done.G2=nil
+    r.retry=now+3
+end
+function CMgunProgress(p,r,now)
+    local gun,s,crew=battery(p,nil,r.battery)
+    if r.refund then gunCancel(p,r,now,s,gun) return end
+    if not gun or Entity_GetGameID(gun)~=r.gun then
+        CMlog("GUN_LOST "..CMv(p).." eid="..r.gun)
+        r.gun=nil
+        return
+    end
+    local built=Entity_HasUpgrade(gun,BP_GetUpgradeBlueprint("howitzer_built"))
+    local progress=Entity_GetBuildingProgress(gun)
+    local a=r.crewCost
+    if not built and progress<1 and a.manual then
+        if progress~=(a.progress or -1) then a.changed=now a.progress=progress end
+        if CM_PLAN=="battery" and not r.cancelled and now-a.start>=7 and not a.interrupt then
+            local worker=CMfind(p,a.builder)
+            if not worker then error("builder unavailable") end
+            Cmd_Stop(CMsg(worker))
+            a.interrupt=now
+            CMlog("INTERRUPT eid="..r.gun.." builder="..a.builder.." progress="..progress)
+        end
+        if r.cancelGun or (now-a.changed>=8 and now-a.start>=10) then
+            r.cancelGun=nil
+            gunCancel(p,r,now,s,gun)
+            return
+        end
+    end
+    if now<(r.scan or 0) then return end
+    r.scan=now+1
+    local bp=BP_GetAbilityBlueprint(Squad_GetVeterancyRank(s)>=3 and "howitzer_105mm_barrage_vet3_ability_mp" or "howitzer_105mm_barrage_ability_mp")
+    local pos=World_Pos(0,0,0)
+    local ok=built and Squad_CanCastAbilityOnPosition(s,bp,pos)
+    local active=Squad_IsDoingAbility(s,bp)
+    local marker=Squad_HasUpgrade(s,BP_GetUpgradeBlueprint("howitzer_counter_barrage_cooldown_mp"))
+    CMlog("GUN "..CMv(p).." eid="..r.gun.." sid="..r.battery.." crew="..crew..
+        " progress="..progress.." hp="..Entity_GetHealth(gun).." active="..tostring(active)..
+        " marker="..tostring(marker).." built="..tostring(built).." can="..tostring(ok))
+    if ok and progress>=1 and not r.barrage and Entity_HasAbility(gun,bp) then
+        local group=SGroup_CreateIfNotFound("cm_gun")
+        SGroup_Clear(group)
+        SGroup_Add(group,s)
+        r.barrage=now
+        CMlog("BARRAGE "..CMv(p).." eid="..r.gun.." sid="..r.battery.." bp="..short(bp).." x=0 z=0")
+        if Squad_HasAbility(s,bp) then
+            CMlog("GUN_ROUTE caster=squad")
+            Cmd_Ability(group,bp,pos,nil,false,false)
+        else
+            -- command.scar drops squads with only a weapon entity ability.
+            CMlog("GUN_ROUTE caster=member")
+            Command_SquadPosAbility(p,group,pos,bp,false,false)
+        end
+    end
+    if r.barrage and now-r.barrage>=122 then
+        r.gun=nil
+        if CM_PLAN=="battery" then CM_LIMIT=now end
+    end
+end
+function CMconstruct(p,r,now,buildings,sov,order,denied,squads,group)
+    local key,mp,fu,bp
+    local function spent(amount,kind) return Player_GetResource(p,kind)>=amount end
+    if (CM_PLAN=="gun" or CM_PLAN=="battery") and not sov then
+        if CMgate(p,"howitzer_105mm_emplacement") then key,mp,fu,bp="G2",400,50,"howitzer_105mm_le_fh18_mp" end
+    elseif sov then
+        if not buildings.barracks_mp then key,mp,fu,bp="T1",160,10,"barracks_mp"
+        elseif not buildings.motorpool_mp then key,mp,fu,bp="T3",200,75,"motorpool_mp"
+        elseif CM_PLAN~="repair" and CM_PLAN~="cycle" and not buildings.tank_depot_mp then key,mp,fu,bp="T4",280,100,"tank_depot_mp"
+        end
+    else
+        local hq=buildings.german_hq_mp
+        if not Player_HasUpgrade(p,BP_GetUpgradeBlueprint("battle_phase_3_mp")) then
+            if hq and not r.done.PHASE3 and spent(200,RT_Manpower) and spent(105,RT_Fuel)
+               and Player_HasUpgrade(p,BP_GetUpgradeBlueprint("battle_phase_2_mp"))
+               and Entity_GetProductionQueueSize(hq)==0 and now>=r.lock then
+                order(p,"PHASE3",function() Command_EntityUpgrade(p,group(hq),BP_GetUpgradeBlueprint("battle_phase_3_mp"),false,false) end)
+            end
+            return
+        elseif not buildings.hintere_panzerwerk_mp then key,mp,fu,bp="OST3",140,0,"hintere_panzerwerk_mp"
+        elseif (CM_PLAN~="armor" or r.done.G1) and CMgate(p,"howitzer_105mm_emplacement") then key,mp,fu,bp="G2",400,50,"howitzer_105mm_le_fh18_mp"
+        end
+    end
+    if not key or r.done[key] or now<r.lock then return end
+    if key=="G2" and Player_GetMaxPopulation(p,CT_Personnel)-Player_GetCurrentPopulation(p,CT_Personnel)<13 then
+        denied(p,key,"pop") return
+    end
+    if not spent(mp,RT_Manpower) or not spent(fu,RT_Fuel) then
+        denied(p,key,not spent(mp,RT_Manpower) and "mp" or "fuel")
+        return
+    end
+    local sg=Player_GetSquads(p)
+    local h=CMhq(p)
+    local candidates=0
+    if key=="G2" and now<(r.gunNext or 0) then return end
+    if key=="G2" then r.gunNext=now+6 end
+    for i=1,SGroup_CountSpawned(sg) do
+        local s=SGroup_GetSpawnedSquadAt(sg,i)
+        local sid=Squad_GetGameID(s)
+        if (sid==CM_BUILDER or (CM_PLAN~="battery" and key=="G2" and short(Squad_GetBlueprint(s))=="pioneer_squad_mp")) and not Squad_IsRetreating(s) then
+            candidates=candidates+1
+            local builder=squads(s)
+            local ebp=BP_GetEntityBlueprint(bp)
+            -- Check a diagonal approach outside the starting sector first on the Rhine map.
+            for step=0,(key=="G2" and 27 or 6) do
+                local distance=13+4*step
+                if key=="G2" then distance=13+4*(step+11-28*math.floor((step+11)/28)) end
+                if CM_PLAN=="battery" then distance=13+4*step end
+                for offset=0,23 do
+                    local n=offset+(key=="G2" and 9 or 0)
+                    local x,z=math.cos(n*math.pi/12),math.sin(n*math.pi/12)
+                    local pos=World_Pos(h.x+x*distance,0,h.z+z*distance)
+                    local face=World_Pos(pos.x+(h.x>0 and -10 or 10),0,pos.z+1)
+                    if (CM_PLAN~="battery" or World_DistancePointToPoint(Squad_GetPosition(s),pos)<24) and Player_CanSeePosition(p,pos) and (key~="G2" or World_IsInSupply(p,pos)) and Player_CanConstructOnPosition(p,builder,ebp,pos,face) then
+                        CM_BUILDER=sid
+                        local money=Player_GetResource(p,RT_Manpower)
+                        local fuel=Player_GetResource(p,RT_Fuel)
+                        order(p,key,function() Command_PlayerSquadConstructBuilding(p,builder,ebp,pos,face,false) end,
+                            "sid="..sid.." bp="..bp.." x="..pos.x.." z="..pos.z)
+                        r.placement={builder=sid,key=key,start=now,bp=bp,money=money,fuel=fuel,pos=pos,mp=mp,fu=fu}
+                        return
+                    end
+                end
+            end
+        end
+    end
+    if key=="G2" then denied(p,key,candidates==0 and "builder" or "site","builders="..candidates) end
+end

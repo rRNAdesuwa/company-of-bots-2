@@ -1,0 +1,120 @@
+-- Point risk is derived solely from this player's visible objects. Keep
+-- only the level for a short fog gap. Never retain enemy handles in memory.
+local memory={}
+-- An observed MG emplacement has a directional sector. Outside that
+-- sector a rifle squad can still pass the flank and take cover. Allow
+-- for heading error under fire, and never walk through the emplacement.
+local function standoff(a)
+    return (a.hit or a.suppressed) and 26 or 10
+end
+function V.fortPressure(a)
+    return a.rifleRisk and a.fort.armed and
+        (a.fortD<=standoff(a) or a.arc and a.arc.id==a.fort.id)
+end
+-- The inherited infantry table enumerates Soviet/Ostheer squads only.
+-- Extend only the visible point-risk read, never own action eligibility.
+-- Explicit combat squads from classes_squads.csv and local match logs.
+local pointInfantry={
+    riflemen_squad_mp=true,rear_echelon_squad_mp=true,riflemen_cavalry_squad_mp=true,
+    captain_squad_mp=true,lieutenant_squad_mp=true,major_squad_mp=true,
+    pathfinder_squad_mp=true,paratrooper_squad_mp=true,
+    tommy_squad_mp=true,tommy_squad_raid_mp=true,sapper_squad_mp=true,
+    sniper_british_squad_mp=true,air_support_officer_squad_mp=true
+}
+local function pointRisk(q)
+    if V.sector(q) then return 3 end
+    local count,level=0,0
+    for _,b in ipairs(V.enemies) do
+        local d=dist(q,b.p)
+        if b.fort and b.armed and d<10 then level=math.max(level,2)
+        elseif (b.inf or pointInfantry[b.bp]) and not b.suppressed and d<=25 then
+            count=count+1
+            level=math.max(level,(b.smg or b.flame) and d<14 and 2 or 1)
+        end
+    end
+    return count>=2 and 2 or level
+end
+local function assess(parts)
+    V.risk,V.pointKind={},{}
+    for i,line in ipairs(parts) do
+        if string.sub(line,1,2)=="P|" then
+            local kind,id=string.match(line,"^P|(%d+)|[^|]+|[^|]+|[^|]+|(%d+)|")
+            id=tonumber(id)
+            local p=V.pointPos[id]
+            local level=p and pointRisk(p) or 0
+            local last=memory[id]
+            if level>=2 then memory[id]={untilTime=V.now+9,level=level}
+            elseif last and V.now<last.untilTime and p and not V.visible(p) then level=last.level
+            else memory[id]=nil end
+            if kind=="3" and level~=(book[id] or 0) then
+                emit(string.format("V2_VP t=%.3f point=%d level=%d",V.now,id,level))
+                book[id]=level
+            end
+            V.risk[id],V.pointKind[id]=level,tonumber(kind)
+            parts[i]=line.."|"..level
+        end
+    end
+end
+local function unsafeAdvance(a,goal,cap)
+    if not goal or not a.inf or a.team then return end
+    local d=dist(a.p,goal)
+    if d<2 then return end
+    local x,z=unit(a.p,goal)
+    local step=math.min(d,11)
+    local q=pos(a.p.x+step*x,a.p.z+step*z)
+    if not a.smg and not a.flame and a.close and a.closeD<26 and
+       dist(q,a.close.p)<math.min(17,a.closeD) then return "smg" end
+    if a.arc and dist(q,a.arc.p)<dist(a.p,a.arc.p) then return "arc" end
+    if not a.arc and (not V.arcs or next(V.arcs)) and V.path(a.p,q,V.sector) then return "approach" end
+    if a.rifleRisk and a.fort.armed and dist(q,a.fort.p)<math.min(a.fortD,standoff(a)) then
+        return "fort"
+    end
+    if cap and d<38 and d>9 and (V.risk[cap] or 0)>=2 and (not a.n or a.n<=3 or a.hp<.65 or a.hit) then
+        for _,id in ipairs(V.ids) do
+            local f=V.own[id]
+            if id~=a.id and not f.retreating and f.hp>.55 and dist(goal,f.p)<30 then return end
+        end
+        return "isolated"
+    end
+end
+-- Final feasibility guard for an order already under way (including a
+-- native cooldown frame). Never turn a declined choice into an attack.
+local function guardAdvance(lines)
+    for _,sid in ipairs(V.ids) do
+        local a,row=V.own[sid],orders[sid]
+        local prev=previous[sid]
+        if a.inf and not a.team and not a.busy and not (book.locks[sid] or pending[sid] or
+           reserved[sid] or chosen[sid] or (book.edge[sid] or 0)>V.now or row and row.emergency) then
+            local f=row and row.f
+            if row and row.capture then f={"CAP",sid,row.capture} end
+            local op=f and f[1] or prev and prev.op
+            if (op=="AMOVE" or op=="CAP") and (f or a.moving or a.active==SQUADSTATEID_Capture) then
+                local goal=f and goalOf(f) or prev and prev.goal
+                local cap=row and tonumber(row.capture) or not f and prev and prev.point
+                local reason=unsafeAdvance(a,goal,cap)
+                if reason then
+                    if row then
+                        for _,i in ipairs(row.indices) do
+                            local cmd=string.match(lines[i],"^(%u+)|")
+                            if cmd=="CAP" or cmd=="AMOVE" or cmd=="SPRINT" then lines[i]="" end
+                        end
+                    end
+                    if prev and (prev.op=="AMOVE" or prev.op=="CAP") and
+                       (a.moving or a.active==SQUADSTATEID_Capture) and
+                       unsafeAdvance(a,prev.goal,prev.point) then Cmd_Stop(group(a.sq)) end
+                    -- Feed a recent rejected route back to the point
+                    -- selector. Re-open other objectives on the next tick.
+                    local pointId=cap
+                    if not pointId then
+                        for id,p in pairs(V.pointPos) do
+                            if dist(goal,p)<1 then pointId=id break end
+                        end
+                    end
+                    if pointId and pointId>0 then ack(sid,10,pointId) end
+                    forget(sid)
+                    trace("AVOID",sid,nil,"op="..op.." reason="..reason.." point="..(pointId or 0))
+                end
+            end
+        end
+    end
+end

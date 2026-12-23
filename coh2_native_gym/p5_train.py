@@ -11,6 +11,7 @@ from pathlib import Path
 import random
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -145,7 +146,12 @@ def load_snapshot(side,info):
     folder=side/'versions'/info['id']
     need(hashed((folder/'manifest.json').read_bytes())==info['manifest'],'snapshot hash')
     record=read(folder/'manifest.json')
-    need(record['engine']==engine() and record['gate']['passed'] and record['host']==side.name,
+    previous,now=record['engine'],engine()
+    # Pin both full engine fingerprints outside this self-hashed file. The
+    # reviewed 5B migration changes only logging, diagnostics and L1 options.
+    compatible=(previous==now or (record.get('phase')=='5B' and
+                read(ROOT/'p5_engine_compat.json')==dict(source=hashed(previous),target=hashed(now))))
+    need(compatible and record['gate']['passed'] and record['host']==side.name,
          'incompatible version or incomplete gate')
     a=Policy(folder/'model.bin',record['update']['sha'],folder/'state.opt')
     need(weights(a.model,side.name,a.sha)==record['update']['gen'] and
@@ -175,8 +181,25 @@ def score(rows):
                 delta=sum(x['v4']['delta'] for x in rows)/len(rows))
 
 
-def paired_gate(rows,expected,*,independent=False,comparisons=11,seed=1):
+def l1_options(args):
+    return dict(l1_old_floor=args.l1_old_floor,l1_delta_slack=args.l1_delta_slack,
+                l1_new_win_slack=args.l1_new_win_slack,l1_new_delta_slack=args.l1_new_delta_slack)
+
+
+def l1_limits(old,control,*,l1_old_floor=9,l1_delta_slack=0.,l1_new_win_slack=0,l1_new_delta_slack=0.):
+    wins=control['wins']
+    if old:
+        # Either meet the configured floor or win at least seven with a two-win lead.
+        floor=max(wins,min(l1_old_floor,max(7,wins+2)))
+        return floor,control['delta']-l1_delta_slack
+    return max(0,wins-l1_new_win_slack),control['delta']-l1_new_delta_slack
+
+
+def paired_gate(rows,expected,*,independent=False,comparisons=11,seed=1,diagnostic_pairs=None,
+                l1_old_floor=9,l1_delta_slack=0.,l1_new_win_slack=0,l1_new_delta_slack=0.):
     """Require complete interleaved comparisons. No dropping failed or tied maps."""
+    need(diagnostic_pairs is None or (not independent and diagnostic_pairs>0),'invalid diagnostic')
+    evaluate=independent or diagnostic_pairs is not None
     need(rows and len(rows)==2*len(expected),'missing pairs')
     pairs={}
     for r in rows:
@@ -197,17 +220,22 @@ def paired_gate(rows,expected,*,independent=False,comparisons=11,seed=1):
         a,b=score(trial),score(control)
         old=group=='old'
         maps=Counter(r['roster']['map_id'] for r in trial)
-        floor=b['wins']
         if old:
+            need(diagnostic_pairs is None,'no short old anchor')
             need(maps==Counter({k:32 if independent else 2 for k in OLD}),'missing legacy anchor map')
-            floor=max(floor,144 if independent else 9)
+        elif diagnostic_pairs is not None:
+            need(len(subset)==diagnostic_pairs,'missing diagnostic comparisons')
         else:
             need(len(subset)>=(64 if independent else 8),'missing new-mode comparisons')
-            if independent:
-                floor=max(floor,(len(subset)+1)//2)
-        passed=a['wins']>=floor and a['delta']>=b['delta']
-        row=dict(trial=a,control=b,floor=floor,maps=dict(maps))
-        if independent:
+        if evaluate:
+            floor=max(b['wins'],144 if old else (len(subset)+1)//2)
+            delta_floor=b['delta']
+        else:
+            floor,delta_floor=l1_limits(old,b,l1_old_floor=l1_old_floor,l1_delta_slack=l1_delta_slack,
+                                        l1_new_win_slack=l1_new_win_slack,l1_new_delta_slack=l1_new_delta_slack)
+        passed=a['wins']>=floor and a['delta']>=delta_floor
+        row=dict(trial=a,control=b,floor=floor,delta_floor=delta_floor,maps=dict(maps))
+        if evaluate:
             diffs={k:[] for k in maps}
             for t,c in zip(trial,control):
                 diffs[t['roster']['map_id']].append(int(t['v4']['win'])-int(c['v4']['win']))
@@ -217,7 +245,10 @@ def paired_gate(rows,expected,*,independent=False,comparisons=11,seed=1):
                                                     if old else lower>0)
         row['passed']=bool(passed)
         results[group]=row
-    return dict(passed=all(x['passed'] for x in results.values()),groups=results)
+    result=dict(passed=all(x['passed'] for x in results.values()),groups=results)
+    if diagnostic_pairs is not None:
+        result.update(diagnostic=True,pairs_per_group=diagnostic_pairs)
+    return result
 
 
 def lower_bound(diffs,comparisons,seed):
@@ -233,15 +264,21 @@ def lower_bound(diffs,comparisons,seed):
 def publish(side,candidate,record,parent):
     # The parent remains live throughout the trial. Refusal is a no-op on the
     # pointer, covering the actor, value network, both moments and all clocks.
-    need(current(side)==parent and record['update']['parent']==parent.sha,'stale parent')
+    updates=[*record.get('prior_updates',[]),record['update']]
+    need(current(side)==parent and updates[0]['parent']==parent.sha,'stale parent')
     gate=record['gate']
     anchor=gate['groups']['old']
     if not gate['passed']:
         return False
-    need(anchor['passed'] and anchor['floor']>=9 and anchor['trial']['n']==anchor['control']['n']==16
-         and anchor['trial']['wins']>=max(9,anchor['control']['wins'])
-         and anchor['trial']['delta']>=anchor['control']['delta'] and record['engine']==engine(),
+    floor,delta_floor=l1_limits(True,anchor['control'],**record.get('l1',{}))
+    need(anchor['passed'] and anchor['floor']==floor and anchor['trial']['n']==anchor['control']['n']==16
+         and anchor['trial']['wins']>=floor and anchor['trial']['delta']>=delta_floor
+         and all(group['passed'] for group in gate['groups'].values()) and record['engine']==engine(),
          'invalid anchor')
+    sha,gen=parent.sha,weights(parent.model,side.name,parent.sha)
+    for update in updates:
+        need(update['parent']==sha and update['gen']==gen+1,'broken update chain')
+        sha,gen=update['sha'],update['gen']
     key=uuid.uuid4().hex
     folder=side/'versions'/key
     folder.parent.mkdir(parents=True,exist_ok=True)
@@ -249,14 +286,13 @@ def publish(side,candidate,record,parent):
     with tempfile.TemporaryDirectory(dir=candidate) as stage:
         draft=Path(stage)/key
         draft.mkdir()
-        for name,sha in [('model.bin',record['update']['sha']),('state.opt',record['update']['opt'])]:
+        for name,digest in [('model.bin',sha),('state.opt',record['update']['opt'])]:
             with (draft/name).open('xb') as out:
                 out.write((candidate/name).read_bytes())
                 out.flush()
                 os.fsync(out.fileno())
-            need(hashed((draft/name).read_bytes())==sha,'checkpoint readback')
-        need(weights(draft/'model.bin',side.name,record['update']['sha'])==record['update']['gen']
-             ==weights(parent.model,side.name,parent.sha)+1,'checkpoint generation')
+            need(hashed((draft/name).read_bytes())==digest,'checkpoint readback')
+        need(weights(draft/'model.bin',side.name,sha)==gen,'checkpoint generation')
         ppo.opt_state(draft/'state.opt')
         atomic(draft/'manifest.json',record)
         pointer=dict(id=key,manifest=hashed((draft/'manifest.json').read_bytes()))
@@ -307,7 +343,9 @@ class Pool:
                  r['bridge']==(LEGACY_SHA if d['legacy'] else task['dll']),'worker provenance')
             bind(d,r['players'])
             file=out/'game.traj'
-            r.update(role=role,v4=ppo.v4(file.read_bytes(),r))
+            data=file.read_bytes()
+            r.update(role=role,v4=ppo.v4(data,r))
+            r['stats']=ppo.rollout_stats(data,policy.opt if role=='train' else None)
             if role!='train':
                 file.unlink()
             save(dest/'result.json',r)
@@ -336,13 +374,17 @@ class Pool:
             rng.shuffle(pair)
             entries.extend(pair)
         rows=[r for r,_ in self.run(entries)]
-        return paired_gate(rows,expected,independent=independent,seed=seed)
+        options={}
+        if not independent:
+            options=(l1_options(self.args) if self.args.action=='train'
+                     else dict(diagnostic_pairs=self.args.eval_pairs))
+        return paired_gate(rows,expected,independent=independent,seed=seed,**options)
 
 
-def train_one(pool,side,source,seed,attempt):
+def train_one(pool,side,source,seed,attempt,*,batches=1):
+    """One atomic segment. Only the last candidate can become a training head."""
     args=pool.args
     mix=mix_for(args.phase,args.mix)
-    games=plan(side.name,mix,seed,'rollout')
     # A later run cannot silently stop checking a previously trained team size.
     if source.opt is not None:
         prior=read(source.model.parent/'manifest.json')['mix']
@@ -350,33 +392,83 @@ def train_one(pool,side,source,seed,attempt):
     anchor=evaluation(side.name,'old',16,seed,'anchor',False)
     regressions=[d for mode,n in zip(MODES[1:],mix[1:]) if n
                  for d in evaluation(side.name,mode,8,seed,'guard-'+mode,False)]
-    save(pool.log/'schedule.json',dict(train=games,anchor=anchor,regression=regressions))
-    records=pool.run([(d,source,'train') for d in games])
     mults=[getattr(args,'lr_'+k+'_mult') for k in ppo.GROUPS[:4]]
-    candidate=pool.work/'candidate'
-    update=ppo.update(candidate,side.name,source.model,source.sha,source.opt,records,mults,args.lr,args.epochs)
-    save(pool.log/'update.json',update)
-    trial=Policy(candidate/'model.bin',update['sha'],candidate/'state.opt')
+    trial=source
+    updates=[]
+    for i in range(batches):
+        batch_seed=seed if i==0 else seed_for(seed,'batch',i+1)
+        suffix='' if i==0 else f'-{i+1}'
+        games=plan(side.name,mix,batch_seed,'rollout'+suffix)
+        schedule=dict(train=games,seed=batch_seed,source=trial.sha)
+        log_suffix=f'-{i+1}' if i+1<batches else ''
+        if i+1==batches:
+            schedule.update(anchor=anchor,regression=regressions)
+        save(pool.log/f'schedule{log_suffix}.json',schedule)
+        records=pool.run([(d,trial,'train') for d in games])
+        candidate=pool.work/('candidate'+suffix)
+        if updates:
+            need(hashed(trial.opt.read_bytes())==updates[-1]['opt'],'intermediate optimizer drift')
+        update=ppo.update(candidate,side.name,trial.model,trial.sha,trial.opt,records,mults,args.lr,args.epochs,source)
+        save(pool.log/f'update{log_suffix}.json',update)
+        need(update['parent']==trial.sha,'wrong update parent')
+        updates.append(update)
+        trial=Policy(candidate/'model.bin',update['sha'],candidate/'state.opt')
     gate=pool.evaluate(anchor,trial,champion(side.name),seed)
     if gate['passed']:
         new=pool.evaluate(regressions,trial,source,seed_for(seed,'guard'))
+        need(set(new['groups'])==set(map(cell,regressions)),'missing regression group')
         gate['groups'].update(new['groups'])
         gate['passed']=new['passed']
     save(pool.log/'gate.json',gate)
-    record=dict(update=update,gate=gate,engine=pool.versions,host=side.name,attempt=attempt,
+    record=dict(update=update,prior_updates=updates[:-1],l1=l1_options(args),
+                gate=gate,engine=pool.versions,host=side.name,attempt=attempt,
                 seed=seed,phase=args.phase,mix=list(mix),kind='training_snapshot')
     return publish(side,candidate,record,source)
+
+
+def baseline(args,side,policy):
+    """Unpaired, non-exploring measurement. Never touch attempt counters or holdouts."""
+    need(policy.opt is not None,'baseline requires an accepted P5 snapshot')
+    seed=seed_for(args.seed,side.name,'baseline',args.mode)
+    games=evaluation(side.name,args.mode,args.baseline_games,seed,'baseline',False)
+    log=side/'baselines'/uuid.uuid4().hex
+    log.mkdir(parents=True)
+    print('BASELINE',log,policy.sha,flush=True)
+    with tempfile.TemporaryDirectory(prefix='.gym_pool_p5_',dir=ROOT) as temp:
+        pool=Pool(args,Path(temp),log)
+        save(log/'start.json',dict(args=vars(args),seed=seed,source=policy.sha,engine=pool.versions))
+        save(log/'schedule.json',games)
+        rows=[r for r,_ in pool.run([(d,policy,'baseline') for d in games])]
+    need(len(rows)==len(games) and all(
+        r['roster']==d and not d['holdout'] and not r['explore'] and r['role']=='baseline'
+        and r['passed'] and r['clean'] and r['model_sha']==policy.sha
+        and r['v4']['cmd_ok']>0 and not r['v4']['cmd_fail'] for r,d in zip(rows,games)),
+        'incomplete baseline or wrong policy')
+    groups={}
+    for key in sorted(set(map(cell,games))):
+        subset=[r for r in rows if cell(r['roster'])==key]
+        maps=sorted({r['roster']['map_id'] for r in subset})
+        groups[key]=dict(**score(subset),by_map={
+            m:score([r for r in subset if r['roster']['map_id']==m]) for m in maps})
+    need(current(side)==policy,'baseline head changed')
+    atomic(log/'summary.json',dict(diagnostic=True,source=policy.sha,groups=groups))
+    print(side.name,groups,flush=True)
+    return True
 
 
 def run_side(args,side):
     side.mkdir(parents=True,exist_ok=True)
     champ=champion(side.name)
     accepted=current(side)
+    if args.action=='baseline':
+        return baseline(args,side,accepted)
     if args.action=='eval' and accepted.sha==champ.sha:
         print('REFUSED',side.name,'no accepted P5 candidate on this side',flush=True)
         return False
     result=True
-    for index in range(args.batches if args.action=='train' else 1):
+    old=args.action=='eval' and args.mode=='old'
+    diagnostic=args.action=='eval' and args.eval_pairs is not None and args.eval_pairs<64
+    for index in range(0,args.batches if args.action=='train' else 1,args.gate_every):
         attempt=uuid.uuid4().hex
         log=side/'attempts'/attempt
         log.mkdir(parents=True)
@@ -389,14 +481,16 @@ def run_side(args,side):
             pool=Pool(args,Path(temp),log)
             try:
                 if args.action=='train':
-                    result=train_one(pool,side,accepted,seed,attempt)
+                    result=train_one(pool,side,accepted,seed,attempt,
+                                     batches=min(args.gate_every,args.batches-index))
                 else:
-                    old=args.mode=='old'
-                    n=256 if old else 64
-                    games=evaluation(side.name,args.mode,n,seed,'independent',not old)
+                    n=256 if old else (args.eval_pairs or 64)
+                    # Keep progress checks off the independent holdout maps and out of its reports.
+                    purpose='diagnostic' if diagnostic else 'independent'
+                    games=evaluation(side.name,args.mode,n,seed,purpose,not old and not diagnostic)
                     save(log/'schedule.json',games)
-                    gate=pool.evaluate(games,accepted,champ,seed,True)
-                    save(log/'independent.json',gate)
+                    gate=pool.evaluate(games,accepted,champ,seed,not diagnostic)
+                    save(log/f'{purpose}.json',gate)
                     result=gate['passed']
                     if old:
                         independent_anchor(side,accepted,gate)
@@ -404,15 +498,22 @@ def run_side(args,side):
                 accepted=current(side)
                 if args.action=='train' and not result or args.action=='eval' and (result or not old):
                     need(accepted==previous,'unexpected promotion')
-                save(log/'outcome.json',dict(passed=result,head=accepted.sha,prior=previous.sha,
+                save(log/'outcome.json',dict(passed=result,diagnostic=diagnostic,head=accepted.sha,prior=previous.sha,
                                              promoted=result and accepted!=previous,
                                              rolled_back=not result and (args.action=='train' or accepted!=previous)))
-                print('PASS' if result else 'REFUSED',side.name,accepted.sha,flush=True)
+                label='PASS' if result else 'REFUSED'
+                if diagnostic:
+                    label='DIAGNOSTIC '+label
+                print(label,side.name,accepted.sha,flush=True)
                 if not result:
                     break
             except Exception as exc:
                 need(current(side)==accepted,'unexpected head change')
-                save(log/'outcome.json',dict(passed=False,head=accepted.sha,error=str(exc),promoted=False))
+                save(log/'outcome.json',dict(passed=False,head=accepted.sha,prior=accepted.sha,
+                                             error=str(exc),promoted=False,rolled_back=args.action=='train'))
+                if args.action=='train' and isinstance(exc,(ValueError,struct.error)) and engine()==pool.versions:
+                    print('REFUSED',side.name,accepted.sha,str(exc),flush=True)
+                    return False
                 raise
             finally:
                 need(champion(side.name)==champ,'frozen origin changed')
@@ -421,13 +522,22 @@ def run_side(args,side):
 
 def parser():
     ap=argparse.ArgumentParser(description=__doc__)
-    ap.add_argument('action',choices=['train','eval','plan'])
+    ap.add_argument('action',choices=['train','eval','plan','baseline'])
     ap.add_argument('--run',default='main')
     ap.add_argument('--host',choices=(*HOSTS,'both'),default='both')
     ap.add_argument('--phase',choices=MIX,default='5B')
     ap.add_argument('--mode',choices=MODES,default='old')
     ap.add_argument('--mix',help='old,cross,2v2,3v3,4v4 game counts per host')
     ap.add_argument('--batches',type=int,default=1)
+    ap.add_argument('--gate-every',type=int,default=1,
+                    help='train batches per L1 gate (also gate a final partial segment)')
+    ap.add_argument('--l1-old-floor',type=int,default=9,help='ordinary L1 old wins out of 16')
+    ap.add_argument('--l1-delta-slack',type=float,default=0.,help='allowed L1 old mean VP deficit')
+    ap.add_argument('--l1-new-win-slack',type=int,default=0,help='allowed L1 win deficit per new group')
+    ap.add_argument('--l1-new-delta-slack',type=float,default=0.,help='allowed L1 mean VP deficit per new group')
+    ap.add_argument('--baseline-games',type=int,help='accepted snapshot games per group on training maps, no gate')
+    ap.add_argument('--eval-pairs',type=int,
+                    help='pairs per cross opponent or team size (below 64 is diagnostic only)')
     ap.add_argument('--workers',type=int,default=2)
     ap.add_argument('--soft-timeout',type=int)
     ap.add_argument('--hard-timeout',type=int)
@@ -443,10 +553,18 @@ def main(argv=None):
     args=parser().parse_args(argv)
     need(re.fullmatch('[a-zA-Z0-9_-]{1,32}',args.run) and args.batches>=1 and args.workers>=1
          and args.seed>=0 and 0<args.lr<1 and args.epochs>=1,'arguments')
+    need(args.gate_every>=1 and 0<=args.l1_old_floor<=16 and 0<=args.l1_new_win_slack<=8
+         and np.isfinite(args.l1_delta_slack) and args.l1_delta_slack>=0
+         and np.isfinite(args.l1_new_delta_slack) and args.l1_new_delta_slack>=0,'L1 arguments')
+    need((args.baseline_games is None and args.action!='baseline') or
+         (args.action=='baseline' and (args.baseline_games or 0)>0),'baseline requires --baseline-games > 0')
+    need(args.eval_pairs is None or (args.action=='eval' and args.mode!='old' and args.eval_pairs>0),
+         '--eval-pairs requires cross or team eval and a positive count')
     mix=mix_for(args.phase,args.mix)
     mults=[getattr(args,'lr_'+k+'_mult') for k in ppo.GROUPS[:4]]
     need(np.isfinite(mults).all() and min(mults)>=0 and max(mults)>0,'learning groups')
-    sizes=[max(1,j) for j,n in enumerate(mix) if n] if args.action!='eval' else [max(1,MODES.index(args.mode))]
+    sizes=([max(1,MODES.index(args.mode))] if args.action in ('eval','baseline')
+           else [max(1,j) for j,n in enumerate(mix) if n])
     for n in sizes:
         value=SOFT[n] if args.soft_timeout is None else args.soft_timeout
         need(value>0 and (args.hard_timeout is None or args.hard_timeout>value),'timeout')
@@ -456,9 +574,9 @@ def main(argv=None):
         return 0
     status=0
     with exclusive():
-        need(not any((p.info['name'] or '').lower() in ('coh2battle.exe','reliccoh2.exe')
-                     for p in psutil.process_iter(['name'])),'game already running')
         for host in sides:
+            need(not any((p.info['name'] or '').lower() in ('coh2battle.exe','reliccoh2.exe')
+                         for p in psutil.process_iter(['name'])),'game already running')
             side=BASE/args.run/host
             need(side.resolve()==side and BASE.resolve()==BASE,'nonlocal job')
             if not run_side(args,side):

@@ -39,6 +39,8 @@ __pycache__/
 *.jpeg
 *.mp4
 *.avi
+*.rec
+*.sga
 .env
 .env.*
 
@@ -85,10 +87,17 @@ __pycache__/
 # --- Real-CoH2 Native Gym runtime, build & checkpoint outputs ---
 /coh2_native_gym/.gym_pool_*/
 /coh2_native_gym/checkpoints_*/
+/coh2_native_gym/demo_runs/
 /coh2_native_gym/eval_*/
+/coh2_native_gym/probe_ttc2_*/
 /coh2_native_gym/workers/
 /coh2_native_gym/hook/build/
+/coh2_native_gym/hook/commander_mod/evidence/
+/coh2_native_gym/hook/unified_1v1_v2/evidence/
 /coh2_native_gym/*audit*/
+!/coh2_native_gym/multi_faction_team_audit/
+/coh2_native_gym/multi_faction_team_audit/*
+!/coh2_native_gym/multi_faction_team_audit/*.md
 # Keep the diagnostic source and handoff reports, excluding game data and raw observations.
 !/coh2_native_gym/commander_audit/
 /coh2_native_gym/commander_audit/*

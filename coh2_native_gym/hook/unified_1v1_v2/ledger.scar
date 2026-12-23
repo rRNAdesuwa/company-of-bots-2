@@ -1,0 +1,221 @@
+-- SCAR is single threaded. Acquire before dispatch (including reentrant events).
+-- Tokens have identity, not just a family id. No release on ambiguous settlement.
+-- Refunding an unfinished upgrade can change the same ammo balance
+-- many seconds after a correct synchronous charge. Keep that currency
+-- isolated through completion/loss, independently of MP/fuel orders.
+local equipment={}
+function V2Ledger()
+    local open,stamp={},{}
+    local function available(p,mp,mu,fu,pop)
+        local pid=Player_GetID(p)
+        return not open[pid] and stamp[pid]~=World_GetGameTime()
+           and ((mu or 0)==0 or not equipment[pid])
+           and Player_GetResource(p,RT_Manpower)>=(mp or 0)
+           and Player_GetResource(p,RT_Munition)>=(mu or 0)
+           and Player_GetResource(p,RT_Fuel)>=(fu or 0)
+           and ((pop or 0)==0 or Player_GetMaxPopulation(p,CT_Personnel)-Player_GetCurrentPopulation(p,CT_Personnel)>=pop)
+    end
+    local function begin(p,key,mp,mu,fu,pop)
+        if not available(p,mp,mu,fu,pop) then return end
+        local pid=Player_GetID(p)
+        local a={p=p,key=key,pid=pid,start=World_GetGameTime(),want={mp or 0,mu or 0,fu or 0},initial={}}
+        open[pid],stamp[pid]=a,a.start
+        for i,res in ipairs({RT_Manpower,RT_Munition,RT_Fuel}) do a.initial[i]=Player_GetResource(p,res) end
+        return a
+    end
+    local function close(a,exact)
+        if not a or open[a.pid]~=a then error("FATAL_V2_LEDGER stale release") end
+        for i,res in ipairs({RT_Manpower,RT_Munition,RT_Fuel}) do
+            local v=Player_GetResource(a.p,res)
+            if v<-.001 or (exact and math.abs(a.initial[i]-v-a.want[i])>.08) then
+                error("FATAL_V2_LEDGER "..a.key.." resource="..i.." net="..(a.initial[i]-v))
+            end
+        end
+        stamp[a.pid]=World_GetGameTime()
+        open[a.pid]=nil
+    end
+    local function holdsMP(p)
+        local t=open[Player_GetID(p)]
+        return t and (t.want[1]>0 or t.key=="lefh_refund")
+    end
+    -- An asynchronous ammo-only settlement cannot consume MP or fuel.
+    -- Permit one ordinary production/phase request on a later step, and
+    -- verify synchronously that its execution touched no ammunition.
+    local function parallelProduction(p,key)
+        local t=open[Player_GetID(p)]
+        if t and t.ammoConfirmed and t.start<World_GetGameTime() and t.want[2]>0 and t.want[1]==0 and
+           t.want[3]==0 and (key=="PROD" or key=="PHASE") then
+            return {p=p,key=key,ammo=Player_GetResource(p,RT_Munition),production=true}
+        end
+    end
+    return {available=available,begin=begin,close=close,holdsMP=holdsMP,
+            parallelProduction=parallelProduction}
+end
+V2Cash=V2Ledger()
+-- A charged foundation can be destroyed by the enemy or cancelled.
+-- Measure the remaining expense; there is no unconditional refund. Only
+-- a verified debit may have a nonzero remainder. Never write a credit.
+function V2TrackMineBill(a,net,now)
+    if not a.paid then return end
+    if not a.minNet then
+        if not (math.abs(net-a.cost)<.08) then error("mine initial debit") end
+        a.minNet=net
+        a.token.ammoConfirmed=true
+    end
+    if not (net>=-.12 and net<=a.minNet+.12 and net<=a.cost+.12) then
+        error("mine unexpected debit or excess credit "..net)
+    end
+    a.minNet=math.min(net,a.minNet)
+    if not a.stable or math.abs(a.stable-net)>.02 then
+        a.stable,a.since=net,now
+    end
+end
+function V2MineAbort(a,net,now,present,children)
+    if not a.cancel or now-a.cancel<=2 then return false end
+    if present or children>0 or a.paid and (not a.since or now-a.since<.5) then
+        if now-a.cancel<8 then return false end
+        error("mine cancel unresolved")
+    end
+    if not (math.abs(net)<=.12) then
+        if not (a.eid and (a.paid=="native" or a.paid=="scar") and a.minNet and
+                a.token.key==a.kind and a.token.want[2]==a.cost and net>0 and
+                net<=a.cost+.12 and math.abs(a.minNet-net)<=.12) then
+            error("mine cancel unverified cost")
+        end
+        CMlog("MINE_INTERRUPTED kind="..a.kind.." eid="..a.eid.." billed="..a.cost.." net="..net)
+    end
+    return true
+end
+-- SCMD_Destroy credits the engine's residual value. Reconcile the
+-- synchronous change with an independent, income-corrected observation
+-- after the gun and its crew are gone. Never issue any positive credit.
+function V2GunRefund(a,q,mp,fu)
+    if a.refunded or not a.manual or a.price[1]~=400 or a.price[2]~=50 then
+        error("unexpected refund source")
+    end
+    local m,f=q.creditMP,q.creditFU
+    if not (m>=-.01 and f>=-.01 and m<=400.01 and f<=50.01 and
+            math.abs(m-8*f)<=.05 and math.abs(mp-m)<=.15 and math.abs(fu-f)<=.15) then
+        error("unexpected refund amount "..mp..","..fu)
+    end
+    a.refunded=true
+    a.returnedMP,a.returnedFU=m,f
+    CMlog("GUN_REFUND_CHECK eid="..q.eid.." returned="..m..","..f..
+          " expense="..(400-m)..","..(50-f).." extra=0,0")
+end
+function V2Mask(p,k,cp,mp,mu,fu,pop,untilTime)
+    return Player_GetResource(p,RT_Command)>=cp and World_GetGameTime()>=(untilTime or 0)
+        and V2Cash.available(p,mp,mu,fu,pop) and
+        ((k>=8 and k<=12 or k==18 or k==19) and Player_GetRaceName(p)=="soviet" or
+         (k>=13 and k<=17 or k>=20 and k<=22) and Player_GetRaceName(p)=="german")
+end
+-- Reserve a whole simulation tick even for synchronous native purchases.
+-- Reinforcement only draws MP. Never discard it behind an unrelated
+-- ammo request. A pending MP/FU settlement still excludes it.
+local spending={PHASE=true,PROD=true,HQUPG=true,BUILD=true,SQUPG=true,
+                SPRINT=true,SNARE=true,ABIL=true}
+function V2Budget(p,lines,split,drop)
+    for i,line in ipairs(lines) do
+        local f=split(line,"|")
+        if f[1]=="REINF" and V2Cash.holdsMP(p) then
+            lines[i]=""
+            drop(tonumber(f[2]),f[1])
+        elseif spending[f[1]] then
+            local ammo=f[1]=="SQUPG" or f[1]=="SPRINT" or f[1]=="SNARE" or f[1]=="ABIL" or
+                       f[1]=="HQUPG" and f[3]=="bunker_med"
+            local reservation=not (ammo and equipment[Player_GetID(p)]) and V2Cash.begin(p,f[1])
+            if not reservation and not V2BaseDebit then
+                reservation=V2Cash.parallelProduction(p,f[1])
+            end
+            if not reservation then
+                lines[i]=""
+                drop(tonumber(f[2]),f[1])
+            else V2BaseDebit=reservation end
+        end
+    end
+end
+-- Native grenades can charge after windup. A zero-cost receipt is
+-- unresolved while walking or casting. Observe the actual resource drop
+-- on the short clock. Only the native engine ever debits these abilities.
+local winding={}
+function V2WatchUpgrade(p,id,obj,key,cost,building)
+    local pid=Player_GetID(p)
+    if equipment[pid] or not obj or not id or not (cost>0) then error("FATAL_V2_UPGRADE collision") end
+    local now=World_GetGameTime()
+    equipment[pid]={p=p,id=id,obj=obj,key=key,building=building,cost=cost,start=now,
+                    mu=Player_GetResource(p,RT_Munition),income=0,last=now}
+    CMlog("EQUIP_WAIT op="..key.." actor="..id.." paid="..cost)
+end
+function V2NativeTick(now)
+    for pid,u in pairs(equipment) do
+        u.income=u.income+(now-u.last)*Player_GetResourceRate(u.p,RT_Munition)
+        u.last=now
+        local live=TTC2_Read(u.building and Entity_IsValid or Squad_IsValid,u.id)
+        local active=live and (u.building and (TTC2_Read(Entity_GetProductionQueueSize,u.obj) or 0)>0 or
+                      not u.building and (TTC2_Read(Squad_IsUpgradingAny,u.obj) or
+                                        (TTC2_Read(Squad_GetProductionQueueSize,u.obj) or 0)>0))
+        if active then u.quiet=nil else u.quiet=u.quiet or now end
+        if u.quiet and now-u.quiet>=1 and now-u.start>=2 then
+            local credit=Player_GetResource(u.p,RT_Munition)-u.mu-u.income
+            CMlog("EQUIP_RELEASE op="..u.key.." actor="..u.id.." alive="..tostring(live)..
+                " paid="..u.cost.." delta="..credit.." elapsed="..(now-u.start))
+            equipment[pid]=nil
+        end
+    end
+    for pid,a in pairs(winding) do
+        local mu=Player_GetResource(a.p,RT_Munition)
+        local elapsed=now-a.last
+        if elapsed>0 then
+            local debit=a.mu+elapsed*Player_GetResourceRate(a.p,RT_Munition)-mu
+            a.mu,a.last=mu,now
+            local live=TTC2_Read(Squad_IsValid,a.sid)
+            local active=live and TTC2_Read(Squad_GetActiveCommand,a.sq)
+            if debit>1 then
+                a.paid=now
+                CMlog("NATIVE_DEBIT op="..a.key.." sid="..a.sid.." measured="..debit)
+            end
+            if not live or active~=SQUADSTATEID_Ability and (active~=SQUADSTATEID_Move or a.retasked) then
+                a.quiet=a.quiet or now
+            else a.quiet=nil end
+            if a.paid and now-a.paid>=.5 or not live or
+               a.quiet and now-a.start>=6 and now-a.quiet>=1.5 then
+                CMlog("NATIVE_RELEASE op="..a.key.." sid="..a.sid.." paid="..tostring(a.paid~=nil))
+                V2Cash.close(a)
+                winding[pid]=nil
+            end
+        end
+    end
+end
+local reorders={MOVE=true,AMOVE=true,CAP=true,RETREAT=true,STOP=true}
+function V2Dispatched(f,ok,actors,entities)
+    if ok and reorders[f[1]] then
+        for _,a in pairs(winding) do
+            if a.sid==tonumber(f[2]) then a.retasked=true end
+        end
+    end
+    if spending[f[1]] then
+        if not V2BaseDebit or V2BaseDebit.key~=f[1] then error("FATAL_V2_LEDGER unreserved base action") end
+        local a=V2BaseDebit
+        if a.production then
+            if math.abs(Player_GetResource(a.p,RT_Munition)-a.ammo)>.01 then
+                error("FATAL_V2_LEDGER production ammo")
+            end
+            V2BaseDebit=nil
+            return
+        end
+        local sid=tonumber(f[2])
+        local charged=a.initial[2]-Player_GetResource(a.p,RT_Munition)
+        if charged>.05 and (a.key=="SQUPG" or a.key=="HQUPG") then
+            local building=a.key=="HQUPG"
+            V2WatchUpgrade(a.p,sid,(building and entities or actors)[sid],a.key,charged,building)
+        end
+        if ok and (a.key=="SNARE" or a.key=="ABIL" or a.key=="SPRINT") and
+           a.initial[2]-Player_GetResource(a.p,RT_Munition)<.05 then
+            a.sq,a.sid=actors[sid],sid
+            a.mu,a.last=a.initial[2],a.start
+            winding[a.pid]=a
+            CMlog("NATIVE_WAIT op="..a.key.." sid="..sid.." mu="..a.mu)
+        else V2Cash.close(a) end
+        V2BaseDebit=nil
+    end
+end

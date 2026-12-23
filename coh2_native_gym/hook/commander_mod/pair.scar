@@ -1,0 +1,45 @@
+-- Private match research tracks, activated only by the verified probe host.
+-- Only empty CP markers are completed locally. All paid actions are separate.
+CM_TECH={
+    soviet={{"guard_troops",2},{"hm120_mortar_unlock",2},{"mark_vehicle",8},
+            {"t34_85_unlock",0},{"vehicle_self_repair_training",7}},
+    german={{"armor_commander",0},{"howitzer_105mm_emplacement",8},{"halftrack_250_unlock",0},
+            {"stationary_los_gain",5},{"vehicle_repair_german",4}}
+}
+CM_PENDING={}
+function CMgate(p,name)
+    if not CM_LOCAL_PAIR or not CM_READY or not CM_CLEAN then return false end
+    local race=Player_GetRaceName(p)
+    for _,item in ipairs(CM_TECH[race]) do
+        if item[1]==name then
+            return Player_GetResource(p,RT_Command)>=item[2] and
+                   Player_HasUpgrade(p,BP_GetUpgradeBlueprint(name))
+        end
+    end
+    return false
+end
+function CMresearch(p,now)
+    local race=Player_GetRaceName(p)
+    for _,item in ipairs(CM_TECH[race]) do
+        local name=item[1]
+        local up=BP_GetUpgradeBlueprint(name)
+        if Player_GetResource(p,RT_Command)>=item[2] and not Player_HasUpgrade(p,up) then
+            if not CM_PENDING[name] then
+                CMlog("RESEARCH "..CMv(p).." key="..name)
+                CM_PENDING[name]=now
+                -- Zero-cost, zero-duration faction marker only. Host verifies exact
+                -- upgrade bags from the active archives before loading this track.
+                -- No player ability, paid squad upgrade or unit is completed here.
+                Player_CompleteUpgrade(p,up)
+                if not Player_HasUpgrade(p,up) then error("marker not confirmed "..name) end
+                return
+            elseif now-CM_PENDING[name]>4 then
+                error("research unconfirmed "..name)
+            end
+        end
+    end
+end
+function CMpair(now)
+    if not CM_LOCAL_PAIR or not CM_READY or not CM_CLEAN or now<3 then return end
+    for i=1,2 do CMresearch(World_GetPlayerAt(i),now) end
+end

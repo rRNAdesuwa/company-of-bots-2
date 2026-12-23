@@ -1,0 +1,209 @@
+-- Paid two-seat exercise. Use native production, live visibility, existing squads,
+-- real enemy weapons and HP. Only intents and test logits are controlled.
+local stage={done={},lock=0,next=0,built=0}
+local c={next=0,route={},started={},hp={},v={},placed={},withdraw={},at={},ht={}}
+local function key(s) return Squad_GetGameID(s) end
+local function unit(s) return short(Squad_GetBlueprint(s)) end
+local function list(p,bp)
+    local r={}
+    for _,s in ipairs(CMlist(p)) do if unit(s)==bp then r[#r+1]=s end end
+    table.sort(r,function(a,b) return key(a)<key(b) end)
+    return r
+end
+local function move(s,x,z)
+    Cmd_Move(CMsg(s),World_Pos(x,0,z),false)
+end
+local function flag(x,z)
+    local eg=EGroup_CreateIfNotFound("v2_points")
+    EGroup_Clear(eg)
+    World_GetStrategyPoints(eg,true)
+    for i=1,EGroup_CountSpawned(eg) do
+        local e=EGroup_GetSpawnedEntityAt(eg,i)
+        if CMdist(Entity_GetPosition(e),World_Pos(x,0,z))<5 then return e end
+    end
+end
+local function task(s,x,z,queue)
+    local e=flag(x,z)
+    if e then Command_SquadEntity(Squad_GetPlayerOwner(s),CMsg(s),SCMD_Capture,CMeg(e),queue or false) end
+end
+local function make(p,k,fn,detail)
+    CMorder(p,k,fn,detail)
+    stage.done[k]=true
+end
+local function produce(now)
+    local b,g=CMbuildings(CMS),CMbuildings(CMG)
+    local eng=list(CMS,"combat_engineer_squad_mp")
+    local infantry="panzer_grenadier_squad_mp"
+    if not CM_BUILDER then CM_BUILDER=key(eng[1]) end
+    if #eng<6 and not stage.done.T1 then
+        CMtrain(CMS,b.hq_mp,"combat_engineer_squad_mp",170,0,5)
+    end
+    for i,e in ipairs(eng) do
+        if not c.route[key(e)] then
+            c.route[key(e)]=true
+            if i==2 then task(e,85,-43) task(e,12,32,true) task(e,68,127,true)
+            elseif i==3 then task(e,65,-119) task(e,-6,-126,true) task(e,-73,-125,true)
+            elseif i==4 then task(e,21,-57) task(e,-33,-21,true)
+            elseif i==5 then task(e,123,104) task(e,68,127,true)
+            elseif i==6 then task(e,-31,37) end
+        end
+    end
+    if now>150 then
+        if not b.tank_depot_mp then CMconstruct(CMS,stage,now,b,true,make,function() end,CMsg,CMeg)
+        elseif #list(CMS,"t_34_76_squad_mp")<3 then
+            CMtrain(CMS,b.tank_depot_mp,"t_34_76_squad_mp",300,90,10)
+        end
+    end
+    local h=g.german_hq_mp
+    local engineers=list(CMG,"pioneer_squad_mp")
+    if not c.march and engineers[1] then
+        task(engineers[1],-118,-75) task(engineers[1],-33,-21,true)
+        c.march=true
+    end
+    if not stage.phase and Player_GetResource(CMG,RT_Fuel)>=40 and Entity_GetProductionQueueSize(h)==0 then
+        make(CMG,"phase2",function() Command_EntityUpgrade(CMG,CMeg(h),BP_GetUpgradeBlueprint("battle_phase_2_mp"),false,false) end)
+        stage.phase=true
+    end
+    if Player_HasUpgrade(CMG,BP_GetUpgradeBlueprint("battle_phase_2_mp")) then
+        local at=list(CMG,infantry)
+        local trucks=list(CMG,"infantry_250_halftrack_mp")
+        if #at<2 then CMtrain(CMG,h,infantry,340,0,9)
+        elseif #trucks<3 then CMtrain(CMG,h,"infantry_250_halftrack_mp",210,20,3) end
+        for _,s in ipairs(at) do
+            if not c.at[key(s)] and Player_GetResource(CMG,RT_Munition)>=100 then
+                local up=BP_GetUpgradeBlueprint("panzer_grenadier_panzershreck_atw_item_mp")
+                Command_SquadUpgrade(CMG,CMsg(s),up,false,false)
+                c.at[key(s)]=now
+            end
+        end
+    end
+end
+function CMbattle(now)
+    if stage.placement then CMsettle(CMS,stage,now) return end
+    if now>=c.next then
+        c.next=now+1
+        produce(now)
+    end
+    V2CombatScan=now<330 or now>730 and not c.finish and not c.hitStage or c.finish and c.reverse
+    local tanks=list(CMS,"t_34_76_squad_mp")
+    local trucks=list(CMG,"infantry_250_halftrack_mp")
+    if #tanks<2 then return end
+    local tank=tanks[1]
+    if not c.start then
+        c.start=now
+        move(tank,80,-60)
+        move(tanks[2],129,-94)
+        CMlog("TANKS t1="..key(tank).." t2="..key(tanks[2]))
+    end
+    if not c.finish and not c.used and now-c.start>=25 and trucks[1] then
+        c.finish=now
+        move(trucks[1],81,-59)
+        c.used=key(trucks[1])
+    end
+    if c.finish then
+        local target=CMfind(CMG,c.used)
+        if target and Player_CanSeeSquad(CMS,target,ANY) then
+            local hp=Squad_GetHealthPercentage(target)
+            if hp~=c.last then
+                CMlog("WEAK target="..c.used.." hp="..hp.." life="..Squad_GetHealth(target).." tank="..key(tank))
+                c.last=hp
+            end
+        end
+        if not target or now-c.finish>110 then
+            CMlog("DUEL_END target="..c.used.." gone="..tostring(not target))
+            c.finish=nil c.hitStage=now
+        end
+    end
+    if not c.hitStage then return end
+    if not c.orders then
+        for i,t in ipairs(tanks) do
+            if not c.placed[key(t)] then
+                move(t,i==1 and 68 or 128,i==1 and -42 or -100)
+                c.placed[key(t)]=now
+            end
+        end
+        local at=list(CMG,"panzer_grenadier_squad_mp")
+        local current=tanks[c.index or 1]
+        if not current then return end
+        if c.index==2 and not c.second then move(current,75,-61) c.second=now end
+        local p=Squad_GetPosition(current)
+        local id=key(current)
+        if not c.sent or now-c.sent>=7 then
+            for i,s in ipairs(at) do
+                if not c.withdraw[id] and (i==1 or now-c.hitStage>125) and c.at[key(s)] and now-c.at[key(s)]>25 then
+                    if Player_CanSeeSquad(CMG,current,ANY) then
+                        local g=SGroup_CreateIfNotFound("v2_victim")
+                        SGroup_Clear(g) SGroup_Add(g,current)
+                        Cmd_Attack(CMsg(s),g,false,false)
+                    else move(s,p.x,p.z) end
+                end
+            end
+            c.sent=now
+        end
+        local hp=Squad_GetHealthPercentage(current)
+        if hp~=c.hp[id] then
+            c.hp[id]=hp
+            CMlog("DAMAGE sid="..id.." hp="..hp.." x="..p.x.." z="..p.z)
+            if hp<.999 then c.injured=c.injured or now end
+        end
+        if hp<=.26 or c.injured and (c.index==2 or now-c.injured>260) then
+            for _,s in ipairs(at) do move(s,-40,40) end
+            c.withdraw[id]=now
+            move(current,110,-92)
+            c.injured=nil
+            if (c.index or 1)==1 then c.index=2 c.sent=now+13
+            else c.orders=now+18 end
+        end
+    elseif now-c.orders>170 then CM_LIMIT=now end
+end
+function CMcombatOrders(raw)
+    if not CMS then return "" end
+    local now=World_GetGameTime()
+    local lines={}
+    if c.orders and now>=c.orders then
+        if not c.issued then
+            local home=CMhq(CMS)
+            for _,t in ipairs(list(CMS,"t_34_76_squad_mp")) do
+                if Squad_GetHealthPercentage(t)<.995 then
+                    lines[#lines+1]="MOVE|"..key(t).."|"..home.x.."|"..home.z
+                end
+            end
+            c.issued=now
+        else
+            local goal=Entity_GetGameID(flag(-96,37))
+            for _,e in ipairs(list(CMS,"combat_engineer_squad_mp")) do
+                lines[#lines+1]="CAP|"..key(e).."|"..goal
+            end
+        end
+    end
+    return table.concat(lines,";")
+end
+function V2CombatRepair() return c.issued~=nil end
+function V2CombatIntent(V,orders,pending,chosen,choose,execute,ack,group)
+    if not c.finish or c.reverse then return end
+    local a=V.own[c.main]
+    if not a then
+        for _,v in pairs(V.own) do if v.bp=="t_34_76_squad_mp" and (not a or v.id<a.id) then a=v end end
+    end
+    for _,b in ipairs(V.enemies) do
+        if a and b.id==c.used and b.life<=160 and not pending[a.id] and a.members[1] then
+            local r=choose(1,a,b,"reverse_fixture")
+            if r.act~=1 then error("reverse fixture logit") end
+            local e=a.members[1]
+            r.h=Entity_GetHeading(e)
+            r.origin=a.p
+            r.bp=a.bodyBP
+            r.eid=Entity_GetGameID(e)
+            r.dest=V.pos(a.p.x-r.h.x*11,a.p.z-r.h.z*11)
+            r.front=V.dot(a.p,b.p,r.h)
+            r.best,r.last=0,V.now
+            chosen[a.id]=r
+            if not execute({"TTC2",tostring(a.id)}) then error("reverse setup") end
+            ack(a.id,9,b.id)
+            c.reverse=V.now
+            CMlog("REVERSE_SENT sid="..a.id.." target="..b.id.." life="..b.life)
+            chosen[a.id]=nil
+            return true
+        end
+    end
+end
