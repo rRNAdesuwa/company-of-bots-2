@@ -1,6 +1,6 @@
 # 从对局到更新 · Unified 1v1 V2
 
-本文描述公开版的训练入口、原生计算和验证方法。命令均从源码或运行包根目录执行。实机前先读 [AGENTS.md](../AGENTS.md) 和 [MITNC-1.0](../LICENSE)。
+本文描述公开版的训练入口、原生计算和验证方法。命令均从源码或运行包根目录执行。实机前先读 [AGENTS.md](../AGENTS.md)、[逆向与数据管线详解](COH2_REVERSE_ENGINEERING_AND_DATA.md) 和 [MIT License](../LICENSE)。
 
 ## 一帧数据如何流动
 
