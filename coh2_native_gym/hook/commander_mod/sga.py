@@ -1,15 +1,15 @@
 """Read-only v7 index. Never extract subscription payloads or run their scripts."""
 from pathlib import Path
-from collections import Counter
 import re, struct, zlib, hashlib, json
 
 HERE = Path(__file__).resolve().parent
 GYM = HERE.parents[1]
 ROOT = GYM.parent
-POOL = Path('F:/Programs/Promoter_Game_training/coh2training')
-SEED = POOL/'native_gym_workers/sov_d2_fix_1215_w00'
-ARCH = SEED/'engine/CoH2/Archives'
-RULES = POOL/'fresh_start_20261004/rules/blueprints.jsonl'
+import sys
+if str(GYM) not in sys.path:
+    sys.path.insert(0, str(GYM))
+from promoter_coh2.settings import SEED, RULES, COMMANDERS, GAME
+ARCH = SEED / "engine/CoH2/Archives"
 DOC = Path.home()/'Documents/My Games/Company of Heroes 2'
 EVIDENCE = HERE/'evidence'
 
@@ -69,45 +69,3 @@ class Sga:
             require(decoder.eof, 'invalid stream')
         require(len(blob) == size, name)
         return blob
-
-
-def inspect(path):
-    a = Sga(path)
-    info, = [x for x in a.index if x.endswith('.info')]
-    meta = a.read(info).decode('utf-8-sig','replace')
-    title = re.search(r'(?im)^\s*name\s*=\s*"([^"]*)', meta)
-    tables = Counter(k.split('/')[1] for k in a.index if k.startswith('attrib/'))
-    scripts = Counter()
-    masks, indicators = Counter(), Counter()
-    for key in a.index:
-        if not key.endswith(('.win','.lua','.scar','.ai','.squadai')):
-            continue
-        body = a.read(key).decode('utf8','replace')
-        body = re.sub(r'--\[\[.*?\]\]|--[^\r\n]*', '', body, flags=re.S)
-        if key.endswith('.win'):
-            rule = re.search(r'(?i)\bpermitted_categories\s*=\s*([^\r\n]+)', body)
-            masks[''.join(rule[1].split()) if rule else 'default'] += 1
-        else:
-            scripts.update(re.findall(r'\b((?:Player|Cmd|Command|AI|UI|Squad|Entity|World)_\w+)\s*\(', body))
-            for label, regex in [('doctrine',r'doctrine'), ('commander',r'commander'),
-                                ('cooldown',r'cooldown|recharge'), ('cp', r'\bRT_Command\b')]:
-                indicators[label] += len(re.findall(regex, body, re.I))
-    tags = Counter()
-    for k in a.index:
-        if k.endswith('.rgd') and re.search(r'commander|doctrine|tactic|call_?in|command_point', k):
-            tags[k.split('/')[1]] += 1
-    return dict(name=title[1][:110] if title else None, kind=path.parents[1].name, sha256=sha(path),
-                guid=Path(info).stem, refs=sorted(set(re.findall(r'\b[0-9a-fA-F]{32}\b',meta))),
-                entries=len(a.index), drives=a.drives, tables=tables, paths_by_keyword=tags, masks=masks,
-                tokens=indicators, calls={k:v for k,v in sorted(scripts.items()) if re.search(
-                    r'Ability|Upgrade|Resource|Pop|Spawn|Production|CommandAvailability|^AI_|Button|Panel|BuildSquad', k)})
-
-
-if __name__ == '__main__':
-    report = {}
-    for family in ('gamemode','tuning'):
-        for path in sorted((DOC/'mods'/family/'subscriptions').glob('*.sga')):
-            row = report[path.stem] = inspect(path)
-            print(path.stem, row['name'], row['drives'], row['masks'], [row['tables'][n] for n in
-                  ('army','commander','commander_ability','upgrade','abilities','ai_ability')],row['tokens'])
-    save('subscriptions.json', report)

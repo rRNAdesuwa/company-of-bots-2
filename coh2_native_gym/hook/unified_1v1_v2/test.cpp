@@ -99,10 +99,10 @@ int main(int argc,char** argv) {
     tactical.begin(false);
     CHECK(tactical.denied.empty());
     g_lastStepSec=0.f;
-    fs::path p5=fs::path(argv[1])/"checkpoints_unified_1v1/20261218_025002_56472";
+    fs::path inputs=fs::path(argv[1]);
     for(int side:{0,1}) {
         string host=side?"german":"soviet";
-        auto source=p5/(side?"round_0046":"round_0048")/(host+".bin");
+        auto source=inputs/(host+".v1");
         FILE* f=fopen(source.string().c_str(),"rb"); JHeader h; float priorW[7][160];
         CHECK(f && fread(&h,sizeof h,1,f)==1 && h.magic==0x31563155 && h.count==99081 && h.side==side);
         CHECK(fread(original.w,sizeof original.w,1,f)==1 && fread(priorW,sizeof priorW,1,f)==1);
@@ -156,15 +156,49 @@ int main(int argc,char** argv) {
             JDecision r{}; r.mask=1|(1<<k); r.x[159]=1;
             CHECK(tactical.choose(r) && !r.action);
             g_explore=true;
-            double p=1./(1.+exp(-j_logit(&g_actions,k,r.x,true)));
-            CHECK(p>=.03 && p<.5 && abs(j_logit(&g_actions,k,r.x,false)-j_logit(&g_actions,k,r.x,true))<1e-8);
+            double p=1./(1.+exp(-j_score(&g_actions,k,r.x)));
+            CHECK(p>=.03 && p<.5);
             CHECK(tactical.choose(r) && abs(exp(r.logp)-(r.action?p:1-p))<1e-6);
             if(k==23) {
                 CHECK(abs(p-.26)<1e-6);
                 r.x[119]=1; r.x[176]=1;
-                CHECK(j_logit(&g_actions,k,r.x,true)>-.41);
+                CHECK(j_score(&g_actions,k,r.x)>-.41);
             }
             g_explore=false;
+        }
+        // Check all legal Bernoulli heads on both sides of the greedy tie.
+        // The action can differ. Its saved likelihood must use the same odds.
+        for(int k=1;k<=J_HEADS;k++) if(j_allowed(k,side)) {
+            float& bias=g_actions.w[k-1][159]; float prior=bias;
+            for(float z:{-25.f,-.001f,0.f,.001f,.6f,25.f}) {
+                JDecision r{}; r.mask=1|(1<<k); r.x[159]=1;
+                bias=z;
+                const double p=1./(1.+exp(-clamp(double(z),-20.,20.)));
+                for(bool sampling:{true,false}) {
+                    g_explore=sampling;
+                    auto rng=g_rngState;
+                    auto preview=tactical.budget(r);
+                    if(k==8 || k==9 || k==11 || k==13 || k==14)
+                        CHECK(preview==(z>0?"1":"0"));
+                    else CHECK(preview.empty());
+                    CHECK(g_rngState==rng && tactical.choose(r));
+                    CHECK(abs(exp(r.logp)-(r.action?p:1-p))<1.e-6);
+                    if(!sampling) CHECK(g_rngState==rng && r.action==(z>0?k:0));
+                }
+            }
+            bias=prior;
+        }
+        for(bool sampling:{true,false}) {
+            float lp=0;
+            float logits[]={-.4f,.2f,.2f};
+            for(float temp:{.65f,.50f,.60f}) {
+                int j=SampleSoftmax(logits,3,temp,sampling,&lp);
+                CHECK(sampling || j==1);
+                double low=exp(double(logits[0]-logits[1])/temp);
+                CHECK(abs(exp(lp)-(j==0?low:1.)/(2.+low))<1.e-6);
+            }
+            bool take=SampleBernoulli(0.f,.35f,sampling,&lp);
+            CHECK((sampling || !take) && abs(exp(lp)-.5)<1.e-6);
         }
         // All allowed rows must be selectable through the native policy. This
         // synthetic bias sweep tests wiring, never writes a trained policy.

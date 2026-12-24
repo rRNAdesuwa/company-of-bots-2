@@ -25,14 +25,11 @@ static inline bool j_allowed(int k,int side) {
 static inline float j_reward(int sign,float own,float enemy) {
     return 2.5f*sign+1.4f*(own-enemy)/500.f;
 }
+// The same raw log-odds for both bridges, previews, PPO and KL.
 static inline double j_score(const JActions *a,int k,const float *x) {
     double s=0;
     for(int i=0;i<J_DIM;i++) s+=(double)a->w[k-1][i]*x[i];
     return s;
-}
-// Same behavior distribution for sampling, replay, gradient and KL.
-static inline double j_logit(const JActions *a,int k,const float *x,bool explore) {
-    return j_score(a,k,x)-(explore && (k==1 || k==5 || k==7) ? 1. : 0.);
 }
 static inline int j_greedy(int k,double score) {
     return score>0 ? k : 0;

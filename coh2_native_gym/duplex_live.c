@@ -1,8 +1,8 @@
 /* C11. Only loaded by the opt-in Python worker. No game handles or command API. */
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
-#include "hook/src/gym_queue.h"
-#include "../coh2_multimodal_jepa/c_runtime/mja_duplex.h"
+#include "hook/unified_1v1_v2/native/gym_queue.h"
+#include "../coh2_native_multimodal/c_runtime/mja_duplex.h"
 #define API __declspec(dllexport)
 static MjaDuplexNet net;
 static GymQueue *queue;

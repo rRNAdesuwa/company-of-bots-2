@@ -4,6 +4,13 @@
 -- many seconds after a correct synchronous charge. Keep that currency
 -- isolated through completion/loss, independently of MP/fuel orders.
 local equipment={}
+-- A native Faust / grenade debit can be reversed after NATIVE_RELEASE.
+-- Keep the next German mine's balance sample out of that window (2.5 s
+-- observed overlap plus one 1.5 s macro tick). Never book an assumed refund.
+local mineReadyAt={}
+local function mineReady(p)
+    return World_GetGameTime()>=(mineReadyAt[Player_GetID(p)] or 0)
+end
 function V2Ledger()
     local open,stamp={},{}
     local function available(p,mp,mu,fu,pop)
@@ -16,6 +23,7 @@ function V2Ledger()
            and ((pop or 0)==0 or Player_GetMaxPopulation(p,CT_Personnel)-Player_GetCurrentPopulation(p,CT_Personnel)>=pop)
     end
     local function begin(p,key,mp,mu,fu,pop)
+        if (key=="teller" or key=="field") and not mineReady(p) then return end
         if not available(p,mp,mu,fu,pop) then return end
         local pid=Player_GetID(p)
         local a={p=p,key=key,pid=pid,start=World_GetGameTime(),want={mp or 0,mu or 0,fu or 0},initial={}}
@@ -105,6 +113,7 @@ function V2GunRefund(a,q,mp,fu)
 end
 function V2Mask(p,k,cp,mp,mu,fu,pop,untilTime)
     return Player_GetResource(p,RT_Command)>=cp and World_GetGameTime()>=(untilTime or 0)
+        and ((k~=20 and k~=21) or mineReady(p))
         and V2Cash.available(p,mp,mu,fu,pop) and
         ((k>=8 and k<=12 or k==18 or k==19) and Player_GetRaceName(p)=="soviet" or
          (k>=13 and k<=17 or k>=20 and k<=22) and Player_GetRaceName(p)=="german")
@@ -172,6 +181,9 @@ function V2NativeTick(now)
             local active=live and TTC2_Read(Squad_GetActiveCommand,a.sq)
             if debit>1 then
                 a.paid=now
+                if (a.key=="SNARE" or a.key=="ABIL") and Player_GetRaceName(a.p)=="german" then
+                    mineReadyAt[pid]=now+4
+                end
                 CMlog("NATIVE_DEBIT op="..a.key.." sid="..a.sid.." measured="..debit)
             end
             if not live or active~=SQUADSTATEID_Ability and (active~=SQUADSTATEID_Move or a.retasked) then

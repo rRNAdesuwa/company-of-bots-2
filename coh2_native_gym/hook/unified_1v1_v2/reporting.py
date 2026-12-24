@@ -1,11 +1,10 @@
 """Counts from private session logs. Requests, material effects and unresolved checks stay distinct."""
 import re
 
-FAIRNESS=dict(mode='bridgeB',tracks={'soviet':5575,'german':6117},native_selection=False,
-              global_equivalence=False,server_entitlement_checked=False,
-              known_bulletins={'soviet':[14,83,129],'german':[119,20,100]},
-              unverified_effects=['arpen_hmgs','dmg_t70','arpen_stug','grenadier_actual_cost','su76_build_time'],
-              autonomous_ai_cooldown_verified=False)
+from promoter_coh2.settings import COMMANDERS
+
+FAIRNESS = dict(COMMANDERS["fairness"], tracks=COMMANDERS["tracks"])
+
 
 def collect(text):
     events={}

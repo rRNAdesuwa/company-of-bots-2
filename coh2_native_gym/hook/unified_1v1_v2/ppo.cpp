@@ -114,14 +114,33 @@ struct Trace {
     struct Movement {
         int count=0;
         double step=0,before=0,after=0,absolute=0;
+        int positiveBefore=0,positiveAfter=0;
+        int support[2]{},previous[2]{},lost[2]{};
+        bool collapse() const {
+            // Both modes, all families. Do not pin a single observation.
+            // On a new batch the parent may already exceed the bound.
+            for(int i=0;i<2;i++)
+                if(support[i]>=2 && lost[i]>max(previous[i],support[i]/2)) return true;
+            return false;
+        }
     };
     using Moves=array<Movement,J_HEADS>;
-    Moves movement(const Trace& q) const {
+    Moves movement(const Trace& q,const Trace* reference=nullptr) const {
         Moves out{};
         for(size_t i=0;i<rows.size();++i) if(rows[i].head==4) {
             auto &a=rows[i], &b=q.rows.at(i);
             check(a.family>0 && a.family<=J_HEADS && b.family==a.family,"family");
             auto& m=out[a.family-1];
+            const int from=a.prob[1]>a.prob[0],to=b.prob[1]>b.prob[0];
+            m.positiveBefore+=from; m.positiveAfter+=to;
+            if(reference) {
+                const auto& r=reference->rows.at(i);
+                check(r.head==4 && r.family==a.family,"reference mask");
+                const int mode=r.prob[1]>r.prob[0];
+                m.support[mode]++;
+                m.previous[mode]+=from!=mode;
+                m.lost[mode]+=to!=mode;
+            }
             m.count++; m.step+=divergence(a,b);
             m.before+=a.prob[1]; m.after+=b.prob[1];
             m.absolute+=abs(a.prob[1]-b.prob[1]);
@@ -164,6 +183,7 @@ struct Pass {
             sum+=d.prob[j]=exp(max(-40.,(scores[j]-top)/temp));
         }
         for(int j=0;j<n;j++) d.prob[j]/=sum;
+        if(checkGreedy) check(choice==max_element(scores,scores+n)-scores,"greedy choice mismatch");
         const double logp=log(d.prob[choice]);
         lp+=logp;
         if(old && (only==-1 || only==head)) {
@@ -271,8 +291,7 @@ struct Pass {
                 copy_n(a.c.h_new,MAC_H,x);
                 copy_n(q<0?zero:u[q].c.h_new,MIC_H,x+MAC_H);
                 matches(x,row.x,MAC_H+MIC_H);
-                // Include the fixed exploration logit in both PPO and KL.
-                double z=j_logit(&model.act,k,x,sample);
+                double z=j_score(&model.act,k,x);
                 double s[]={0,clamp(z,-20.,20.)};
                 float g[2]{};
                 lp=0;
@@ -306,7 +325,7 @@ struct Pass {
             if(i) for(int j=0;j<MAC_H;j++) m[i-1].dh[j]+=dh[j];
         }
     }
-    bool sample=true;
+    bool checkGreedy=false;
 };
 
 using Batch=vector<BatchItem>;
@@ -314,7 +333,8 @@ struct Stats {
     Rates kl{},anchor{},initial{};
     double limit=.01, peak=0.;
     Trace::Moves moves{};
-    int epochs=0,retries=0,projections=0;
+    int epochs=0,retries=0,projections=0,greedyRetries=0;
+    bool guarded=false;
 };
 static double total(const Rates& x) { return accumulate(x.begin(),x.end(),0.); }
 static void report(const Stats& st,const Trace& trace) {
@@ -325,19 +345,23 @@ static void report(const Stats& st,const Trace& trace) {
     for(int j=0;j<5;j++) printf("%s%.12g",j?",":"",st.anchor[j]);
     printf("],\"backbone_anchor_kl\":%.17g,\"peak_trial_anchor\":%.12g,\"parent_anchor\":[",st.limit,st.peak);
     for(int j=0;j<5;j++) printf("%s%.12g",j?",":"",st.initial[j]);
-    printf("],\"counts\":[");
+    printf("],\"greedy_reference\":%s,\"greedy_backtracks\":%d,\"counts\":[",
+           st.guarded?"true":"false",st.greedyRetries);
     for(int j=0;j<5;j++) printf("%s%d",j?",":"",trace.decisions[j]);
     printf("],\"tactics\":[");
     for(int j=0;j<J_HEADS;j++) {
         const auto& m=st.moves[j];
-        printf("%s{\"n\":%d,\"step\":%.12g,\"before\":%.12g,\"after\":%.12g,\"mean_abs\":%.12g}",
-               j?",":"",m.count,m.step,m.before,m.after,m.absolute);
+        printf("%s{\"n\":%d,\"step\":%.12g,\"before\":%.12g,\"after\":%.12g,\"mean_abs\":%.12g,"
+               "\"greedy_before\":%d,\"greedy_after\":%d,\"reference\":[%d,%d],"
+               "\"disagree_before\":[%d,%d],\"disagree_after\":[%d,%d]}",
+               j?",":"",m.count,m.step,m.before,m.after,m.absolute,m.positiveBefore,m.positiveAfter,
+               m.support[0],m.support[1],m.previous[0],m.previous[1],m.lost[0],m.lost[1]);
     }
     printf("]}\n");
 }
 static Trace evaluate(const Model& a,const Batch& batch,bool verify=false,bool sample=true) {
     Pass pass{a};
-    pass.verify=verify; pass.sample=sample;
+    pass.verify=verify; pass.checkGreedy=verify && !sample;
     for(auto& e:batch) pass.run(e);
     return move(pass.policy);
 }
@@ -352,8 +376,10 @@ static double lr(int i) {
            (i<B?.00010:(i<B+7*J_DIM?.0020:.0080)));
 }
 static Stats update(const Batch& batch,const Trace& old,const Trace& anchor,const Model& source,Model& current,
-                    Adam& state,int epochs=3,double lrScale=1.,double limit=.01) {
+                    Adam& state,int epochs=3,double lrScale=1.,double limit=.01,const Trace* reference=nullptr) {
     Stats stats;
+    stats.guarded=reference!=nullptr;
+    stats.moves=old.movement(old,reference);
     stats.limit=limit;
     stats.initial=anchor.trunk(old);
     // Legacy projection begins at 70% of the joint anchor budget.
@@ -411,13 +437,20 @@ static Stats update(const Batch& batch,const Trace& old,const Trace& anchor,cons
                 stats.projections++;
             }
             auto kl=old.trunk(q);
-            auto moves=old.movement(q);
-            bool ok=total(kl)<=.00999999 && total(base)<=limit*.999999;
-            if(!ok) scale*=.5;
-            for(int j=0;j<J_HEADS;j++) if(moves[j].step>.02499999) {
-                rowScale[j]*=.5;
-                ok=false;
+            auto moves=old.movement(q,reference);
+            bool trunkOK=total(kl)<=.00999999 && total(base)<=limit*.999999;
+            bool ok=trunkOK, cliff=false;
+            for(int j=0;j<J_HEADS;j++) {
+                const bool flip=moves[j].collapse();
+                cliff|=flip;
+                if(flip || moves[j].step>.02499999) {
+                    rowScale[j]*=.5;
+                    ok=false;
+                }
             }
+            // The shared recurrent state can move a logit across zero too.
+            if(!trunkOK || cliff) scale*=.5;
+            stats.greedyRetries+=cliff;
             if(ok) {
                 current=*next; state=*trial;
                 stats.kl=kl; stats.anchor=base; stats.moves=moves; stats.epochs++;
@@ -457,6 +490,28 @@ static void test(const char* path) {
     }
     Batch batch{e};
     Trace old=evaluate(*model,batch);
+    auto det=evaluate(*model,batch,false,false);
+    check(old.decisions==det.decisions && old.rows.size()==det.rows.size(),"policy support");
+    for(size_t i=0;i<old.rows.size();i++) {
+        auto& x=old.rows[i]; auto& y=det.rows[i];
+        check(x.head==y.head && x.family==y.family && x.n==y.n &&
+              equal(x.prob,x.prob+x.n,y.prob),"train/eval probabilities");
+    }
+    // A tiny KL can hide a complete greedy reversal, in either direction.
+    for(int k=1;k<=J_HEADS;k++) for(int sign:{1,-1}) {
+        Trace ref,q;
+        double p=.5+.001*sign;
+        for(int i=0;i<4;i++) {
+            ref.rows.push_back({4,2,k,{1-p,p}});
+            q.rows.push_back({4,2,k,{p,1-p}});
+        }
+        auto move=ref.movement(q,&ref)[k-1];
+        check(move.step<.00001 && move.collapse(),"greedy cliff");
+        check(!q.movement(q,&ref)[k-1].collapse(),"preexisting drift");
+        q.rows[0]=q.rows[1]=ref.rows[0];
+        check(!ref.movement(q,&ref)[k-1].collapse(),"partial turnover");
+        check(!q.movement(ref,&ref)[k-1].collapse(),"allow recovery");
+    }
     for(int mode:{4,-1}) {
         vector<float> g(N);
         Pass pass{*model,&old,g.data(),false,mode};
@@ -598,7 +653,11 @@ int main(int argc,char** argv) try {
               "invalid backbone anchor KL");
         argc-=2; argv+=2;
     }
-    check(argc>=8 && argc<=70,"[--backbone-anchor-kl K] anchor parent state|- candidate new_state episodes...");
+    const char* referencePath=nullptr;
+    if(argc>=3 && string(argv[1])=="--greedy-reference") {
+        referencePath=argv[2]; argc-=2; argv+=2;
+    }
+    check(argc>=8 && argc<=70,"[--backbone-anchor-kl K] [--greedy-reference BIN] anchor parent state|- candidate new_state episodes...");
     auto source=make_unique<Model>();
     source->load(argv[1]); current->load(argv[2]);
     int side=current->base.faction,gen=current->base.generation;
@@ -619,7 +678,15 @@ int main(int argc,char** argv) try {
         e.adv=(e.h.total_reward-(sum-e.h.total_reward)/(batch.size()-1))/3.9;
     Trace old=evaluate(*current,batch,true);
     Trace baseline=gen==source->base.generation?old:evaluate(*source,batch);
-    Stats st=update(batch,old,baseline,*source,*current,*adam,batch.size()<9?1:3,1.,limit);
+    Trace reference;
+    if(referencePath) {
+        auto ref=make_unique<Model>();
+        ref->load(referencePath);
+        check(ref->base.faction==side && ref->base.generation<=gen,"greedy reference provenance");
+        reference=evaluate(*ref,batch);
+    }
+    Stats st=update(batch,old,baseline,*source,*current,*adam,batch.size()<9?1:3,1.,limit,
+                    referencePath?&reference:nullptr);
     if(!st.epochs) st.anchor=baseline.trunk(old);
     else {
         JHeader h{J_MAGIC,side,gen+1,N};

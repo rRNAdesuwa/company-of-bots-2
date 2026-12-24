@@ -1,0 +1,190 @@
+{
+  "tracks": {
+    "soviet": 5575,
+    "german": 6117
+  },
+  "commanders": {
+    "soviet": 2405,
+    "german": 2377
+  },
+  "abilities": {
+    "S1": {
+      "ability": 2629,
+      "marker": 11187,
+      "cp": 2,
+      "execution": 1215,
+      "squad": 8332,
+      "members": [
+        5756
+      ]
+    },
+    "S2": {
+      "ability": 2631,
+      "marker": 11188,
+      "cp": 2,
+      "execution": 1209,
+      "squad": 8291,
+      "members": [
+        5812,
+        5818
+      ]
+    },
+    "S3": {
+      "ability": 2610,
+      "marker": 11152,
+      "cp": 8,
+      "execution": 1096,
+      "squad": null,
+      "members": []
+    },
+    "S4": {
+      "ability": 2653,
+      "marker": 11215,
+      "cp": 0,
+      "execution": 5880,
+      "squad": 8403,
+      "members": [
+        5880
+      ]
+    },
+    "S5": {
+      "ability": 2657,
+      "marker": 11218,
+      "cp": 7,
+      "execution": 1251,
+      "squad": null,
+      "members": []
+    },
+    "G1": {
+      "ability": 2533,
+      "marker": 10359,
+      "cp": 0,
+      "execution": 5588,
+      "squad": 8203,
+      "members": [
+        5588
+      ]
+    },
+    "G2": {
+      "ability": 2569,
+      "marker": 10416,
+      "cp": 8,
+      "execution": 5562,
+      "squad": 8195,
+      "members": [
+        5562,
+        5547
+      ]
+    },
+    "G3": {
+      "ability": 2567,
+      "marker": 10414,
+      "cp": 0,
+      "execution": 5574,
+      "squad": 8185,
+      "members": [
+        5574
+      ]
+    },
+    "G4": {
+      "ability": 2585,
+      "marker": 10433,
+      "cp": 5,
+      "execution": 10497,
+      "squad": null,
+      "members": []
+    },
+    "G5": {
+      "ability": 2592,
+      "marker": 10443,
+      "cp": 4,
+      "execution": 759,
+      "squad": null,
+      "members": []
+    }
+  },
+  "mines": {
+    "tm35": {
+      "builder": 8280,
+      "entity": 5681,
+      "munitions": 30,
+      "name": "soviet_mine_mp"
+    },
+    "demo": {
+      "builder": 8280,
+      "entity": 5107,
+      "munitions": 65,
+      "name": "demo_charge_mp"
+    },
+    "teller": {
+      "builder": 8172,
+      "entity": 5488,
+      "munitions": 50,
+      "name": "teller_mine_mp"
+    },
+    "field": {
+      "builder": 8172,
+      "entity": 5473,
+      "munitions": 15,
+      "name": "mine_field_mp"
+    }
+  },
+  "weapons": {
+    "5681": 12164,
+    "5488": 11713,
+    "5471": 11709,
+    "5107": 12157
+  },
+  "prices": {
+    "5644": [
+      160,
+      10
+    ],
+    "5646": [
+      200,
+      75
+    ],
+    "5649": [
+      280,
+      100
+    ],
+    "5448": [
+      140,
+      0
+    ],
+    "10500": [
+      100,
+      40
+    ],
+    "10502": [
+      200,
+      105
+    ]
+  },
+  "fairness": {
+    "mode": "bridgeB",
+    "native_selection": false,
+    "global_equivalence": false,
+    "server_entitlement_checked": false,
+    "known_bulletins": {
+      "soviet": [
+        14,
+        83,
+        129
+      ],
+      "german": [
+        119,
+        20,
+        100
+      ]
+    },
+    "unverified_effects": [
+      "arpen_hmgs",
+      "dmg_t70",
+      "arpen_stug",
+      "grenadier_actual_cost",
+      "su76_build_time"
+    ],
+    "autonomous_ai_cooldown_verified": false
+  }
+}

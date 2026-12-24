@@ -17,6 +17,7 @@ from policy import ACTIONS, BUILD, ROOT, DLL, PPO, sha, require, weights
 import u_roster as ro
 import u_reader
 
+from promoter_coh2.settings import TRAINING
 from reporting import FAIRNESS,collect
 from pool_storage import clean_orphan
 ROW=struct.Struct('<8i193f')
@@ -141,8 +142,8 @@ def run_worker(out):
 
 
 def free_space():
-    for root in (ROOT,Path('F:/')):
-        require(shutil.disk_usage(root).free>=8*1024**3,f'low free space {root}')
+    require(shutil.disk_usage(BUILD).free >= TRAINING["min_free_gib"] * 1024**3,
+            f"low free space {BUILD}")
 
 
 def run_attempt(out,dest,task,model):
@@ -240,8 +241,8 @@ class Pool:
                     error=f'{type(exc).__name__}: {exc}'
                     row['attempts'].append(error)
                     save(trial/'error.json',dict(error=error))
-                    if any(k in error.lower() for k in ('authorization','replay guard','low free space','unsafe private',
-                           'unrecognized executable','unrecognized dll','game running','blocked cap','policy metadata')):
+                    if ('memoryerror' not in error.lower() and any(k in error.lower() for k in ('authorization','replay guard','low free space','unsafe private',
+                           'unrecognized executable','unrecognized dll','game running','blocked cap','policy metadata'))):
                         raise
                     # Retry timeouts, OS errors (including errno 22) and transient
                     # engine failures. A completed result never gets replayed for score.
@@ -265,7 +266,9 @@ class Pool:
                 # Private headless workers peak near 1.3 GiB RSS / 1.8 GiB
                 # committed on the 1v1 maps. Keep the 8 GiB admission test
                 # on each launch, plus two GiB per worker and a reserve.
-                ceiling=min(self.workers,max(1,(free_gib-8)//2))
+                cap=int(os.environ.get('COH2_V2_MAX_WORKERS','0') or 0)
+                limit=min(self.workers,cap) if cap>0 else self.workers
+                ceiling=min(limit,max(1,(free_gib-8)//2))
                 # Even groups avoid an expensive single straggler at the end.
                 left=len(jobs)-len(rows)
                 width=math.ceil(left/math.ceil(left/ceiling))

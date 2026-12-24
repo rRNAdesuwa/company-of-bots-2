@@ -9,8 +9,12 @@ def local(name):
 def stage(name):
     return (CM/(name+'.scar')).read_text('utf8')+'\n'
 
-def bridge(trial=None):
+def bridge():
     authorized()
+    return _components(watch())
+
+
+def _components(watch_list):
     s=stage('symmetric')
     # No off-faction track. Flag incomplete watch lists on cross matches.
     s=s.replace('if not CM_INTEL[faction] or check[faction]', '''if not CM_INTEL[faction] then
@@ -108,8 +112,7 @@ def bridge(trial=None):
     prod=prod[:start]+'    V2GunRefund(a,q,nativeMP,nativeFuel)\n'+prod[finish:]
     boot=observer[:observer.index('local budget,latest')]
     events=observer[observer.index('local function abilityEvent'):observer.index('function Gym_Init()')]
-    if not trial:
-        events=events.replace('    CMlog(tag..', '''    if name~="il-2_sturmovik_attack_advanced" and name~="mark_vehicle" and
+    events=events.replace('    CMlog(tag..', '''    if name~="il-2_sturmovik_attack_advanced" and name~="mark_vehicle" and
         not string.find(name,"howitzer_105mm") and not string.find(name,"vehicle_crew_repair") and
         not string.find(name,"vehicle_emergency_repair") then return end
     CMlog(tag..''')
@@ -124,14 +127,10 @@ local function BP_GetUpgradeBlueprint(name)
     return bp
 end
 """
-    src='CM_RESTRICT=true\nCM_LOCAL_PAIR=true\nCM_WATCH='+watch()+'\n'+local('ledger')+boot+lookup+stage('pair')+s+'end\n'+mark+mines
+    src='CM_RESTRICT=true\nCM_LOCAL_PAIR=true\nCM_WATCH='+watch_list+'\n'+local('ledger')+boot+lookup+stage('pair')+s+'end\n'+mark+mines
     src+=helpers[:helpers.index('function CMorder(')]
-    if trial:
-        from fixture import setup
-        src+=setup(trial,observer,veh,prod,helpers,events)
-    else:
-        src+=veh[:veh.index('-- Vehicle effects')]+prod[:prod.index('function CMgunProgress')]+events
-        src+='''function V2Authorize(p,k,sid)
+    src+=veh[:veh.index('-- Vehicle effects')]+prod[:prod.index('function CMgunProgress')]+events
+    src+='''function V2Authorize(p,k,sid)
     if p~=CMown or not V2Ticket or V2Ticket.k~=k or (sid and V2Ticket.sid~=sid) then return false end
     V2Ticket=nil
     return true
@@ -145,19 +144,16 @@ end
 '''
     return src
 
-def instrument(t,trial=None):
+def instrument(t,track):
     from scar import once
     # Marker revocation must start before retail AI selection.
     t=once(t,'    PROMOTER_CAPABILITY_INITIALIZED = true','    CMstart()\n    PROMOTER_CAPABILITY_INITIALIZED = true')
-    t=once(t,'local function Gym_TTC2(',bridge(trial)+'\nlocal function Gym_TTC2(')
+    t=once(t,'local function Gym_TTC2(',track+'\nlocal function Gym_TTC2(')
     t=once(t,'    GYM_STATE.initialized = true','''    local _,other=next(st.enemy_players)
     V2Start(own_p,other)
     joint.start(own_p,other,st)
     GYM_STATE.initialized = true''')
     t=once(t,'local function Gym_ExecCommands(','''local function Gym_ExecCommands(''')
     t=once(t,'            joint.dispatched(f,ok)','            V2Dispatched(f,ok,ownSqMap,ownEntMap)\n            joint.dispatched(f,ok)')
-    if trial:
-        t=once(t,'or on~=(not h) or diff','or on~=(not h and not CM_TEST_DISABLED) or diff')
-        t=once(t,'cmdStr=joint.plan(cmdStr)','cmdStr=joint.plan(V2FixtureOrders(cmdStr))')
-    require(t.count('vehicle_crew_repair_toggle_mp')==(2 if trial and trial[0] in ('cycle','focus','armor') else 1),'unexpected crew repair path')
+    require(t.count('vehicle_crew_repair_toggle_mp')==1,'unexpected crew repair path')
     return t

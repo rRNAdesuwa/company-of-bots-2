@@ -1,43 +1,33 @@
-"""Read-only comparison against the most recent 335+2 manifest and U1 inputs."""
+"""Protect the deployed runtime and inputs throughout one training invocation."""
 from pathlib import Path
-import json
-from policy import ROOT, BUILD, sha, require
+from policy import ROOT, BUILD, DLL, PPO, sha, require
 
-BASE=ROOT/'hook/build/tactical_v2/pairs_before.json'
-
-
-def stat(p):
-    s=p.stat()
-    return [s.st_size,s.st_mtime_ns,sha(p)]
+_baseline = None
 
 
 def inventory():
-    original=json.loads(BASE.read_text('utf8'))
-    require(len(original)==337,'historical manifest size')
-    files=set(Path(f) for f in original)
-    for tree in ['hook/p5','hook/p6','hook/tactical_v2','hook/src','ttc2',
-                 '../coh2_multimodal_jepa/verified/phase2','../coh2_multimodal_jepa/verified/phase3']:
-        files.update(f.resolve() for f in (ROOT/tree).rglob('*') if f.is_file() and '__pycache__' not in f.parts)
-    files.update(ROOT.glob('*.py'))
-    files.update(ROOT.glob('*.scar'))
-    files.update((ROOT/'hook/build').glob('**/coh2_fastsim_bridge.dll'))
-    files={f for f in files if not any(t in f.parts for t in ('unified_1v1','realtime_unified_1v1','unified_1v1_v2','realtime_unified_1v1_v2'))}
-    return original,{str(p):stat(p) for p in sorted(files)}
+    files = {DLL, PPO, DLL.with_suffix(".sha256")}
+    for folder in (ROOT, ROOT/"promoter_coh2", ROOT/"config", ROOT/"hook/commander_mod",
+                   ROOT/"hook/p5", ROOT/"hook/tactical_v2", Path(__file__).parent, BUILD/"python"):
+        files.update(p for p in folder.iterdir() if p.suffix in (".py", ".scar", ".lua", ".csv", ".json", ".sga"))
+    root = ROOT.parent
+    manifest = root / "MANIFEST.sha256"
+    if manifest.is_file():
+        for row in manifest.read_text("utf8").splitlines():
+            digest, name = row.split("  ", 1)
+            path = root / name
+            require(path.resolve() == path and path.is_relative_to(root), "unsafe manifest entry")
+            require(sha(path) == digest, "release mismatch " + name)
+            files.add(path)
+    return {p.relative_to(root).as_posix(): sha(p) for p in sorted(files)}
 
 
 def verify(snapshot=None):
-    if snapshot is None:
-        snapshot=json.loads((ROOT/'hook/build/unified_1v1/guard_before.json').read_text('utf8'))
-    original,now=inventory()
-    require(len(snapshot)==len(now)==405,'extended manifest size')
-    diff=[p for p,v in original.items() if now.get(p)!=v]
-    extra=[] if snapshot is None else [p for p in snapshot.keys()|now.keys() if snapshot.get(p)!=now.get(p)]
-    report=dict(historical_count=len(original),historical_diff=diff,extended_count=len(now),extended_diff=extra)
-    require(not diff and not extra,str(report))
-    return report,now
-
-
-if __name__=='__main__':
-    report,_=verify()
-    (BUILD/'guard_result.json').write_text(json.dumps(report,indent=2),'utf8')
-    print(report)
+    global _baseline
+    current = inventory()
+    if _baseline is None:
+        _baseline = current
+    expected = _baseline if snapshot is None else snapshot
+    diff = sorted(k for k in expected.keys() | current.keys() if expected.get(k) != current.get(k))
+    require(not diff, "runtime changed: " + str(diff))
+    return {"files": len(current), "changed": diff}, current

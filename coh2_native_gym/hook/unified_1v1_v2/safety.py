@@ -4,8 +4,8 @@ from pathlib import Path
 from functools import lru_cache
 from policy import ROOT,BUILD,DLL,sha,require
 CM=ROOT/'hook/commander_mod'
-sys.path[:0]=[str(CM),str(BUILD/'python') if not any('realtime_unified_1v1_v2' in x for x in sys.path) else str(BUILD.parent/'realtime_unified_1v1_v2/python')]
-sys.path.extend([str(ROOT),str(ROOT/'hook/build/p5/pytest_deps')])
+sys.path[:0] = [str(CM), str(BUILD / "python")]
+from promoter_coh2.settings import COMMANDERS
 from sga import HERE as STAGE1, SEED,RULES
 import guard
 def no_games():
@@ -44,14 +44,16 @@ def before_launch(out,task):
 
 
 def personal():
-    from commander_audit import preflight
+    import preflight
     account, _ = preflight.active_account()
     filename = account+'item-coh2-coh2.dat'
     data, _ = preflight.snapshot(SEED/'user'/filename)
     require(data == preflight.snapshot(preflight.documents()/filename)[0], 'private seed is stale')
     rows, _ = preflight.inventory(data, account)
-    require({5575,6117} <= {x['itemDefinition.id'] for x in rows}, 'pair missing from local records')
-    return {'personal_local_match':[5575,6117], 'server_entitlement_checked':False}
+    pair = list(COMMANDERS["tracks"].values())
+    require(set(pair) == {5575, 6117}, "unsupported commander pair")
+    require(set(pair) <= {x['itemDefinition.id'] for x in rows}, 'pair missing from local records')
+    return {'personal_local_match':pair, 'server_entitlement_checked':False}
 
 
 def watch():

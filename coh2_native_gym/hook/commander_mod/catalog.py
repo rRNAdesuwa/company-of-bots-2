@@ -4,18 +4,10 @@ import hashlib,json,re
 from pathlib import Path
 
 # (commander_ability, marker, CP, execution, squad, member EBPs)
-ROWS = {
-    'S1':(2629,11187,2,1215,8332,[5756]),
-    'S2':(2631,11188,2,1209,8291,[5812,5818]),
-    'S3':(2610,11152,8,1096,None,[]),
-    'S4':(2653,11215,0,5880,8403,[5880]),
-    'S5':(2657,11218,7,1251,None,[]),
-    'G1':(2533,10359,0,5588,8203,[5588]),
-    'G2':(2569,10416,8,5562,8195,[5562,5547]),
-    'G3':(2567,10414,0,5574,8185,[5574]),
-    'G4':(2585,10433,5,10497,None,[]),
-    'G5':(2592,10443,4,759,None,[])
-}
+from sga import COMMANDERS, GAME
+
+FIELDS = ("ability", "marker", "cp", "execution", "squad", "members")
+ROWS = {slot: tuple(row[k] for k in FIELDS) for slot, row in COMMANDERS["abilities"].items()}
 
 
 def compact(obj):
@@ -27,14 +19,14 @@ def compact(obj):
 
 def verify():
     result={}
-    prices={5644:(160,10),5646:(200,75),5649:(280,100),5448:(140,0),10500:(100,40),10502:(200,105)}
+    prices = {int(key): tuple(cost) for key, cost in COMMANDERS["prices"].items()}
     ids = set(prices)|{1091,567,10484,8218,8393,11666,2377,2405,5452,5654,8172,2280,2289,629,593,594,758,8205,5590,8400,8381,5866,10033,
            9836,6295,6305,6485,6507,6533,6539,10536,10544,10775,10799,10826,10832}
     for entry,tech,_,exec_id,sq,members in ROWS.values():
         ids.update([entry,tech,exec_id,*members])
         if sq:
             ids.add(sq)
-    archives = [Sga(p/'AttribArchive.sga') for p in (ARCH,ROOT/'game/CoH2/Archives')]
+    archives = [Sga(p/'AttribArchive.sga') for p in (ARCH,GAME/'CoH2/Archives')]
     b,names,sources={},{},{}
     with RULES.open('rb') as f:
         for i,line in enumerate(f,1):
@@ -80,7 +72,8 @@ def verify():
             b[1251]['ability_bag']['toggled_recharge_time_off']==0,'toggle timers')
     pair=[]
     for slot,(entry,tech,cp,exec_id,sq,members) in ROWS.items():
-        cmd,server=(2405,5575) if slot[0]=='S' else (2377,6117)
+        race = "soviet" if slot.startswith("S") else "german"
+        cmd, server = COMMANDERS["commanders"][race], COMMANDERS["tracks"][race]
         commander=b[cmd]['commander_bag']
         require(commander['server_item']['server_id']==server and
                 list(commander['commander_abilities'].values())[int(slot[1])-1]==names[entry] and

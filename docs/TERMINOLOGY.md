@@ -16,4 +16,4 @@
 
 中文正文统一使用以上称呼；英文对应本项目neural model与game built-in AI。Codex等开发助手、第三方语言模型须明确名称。历史项目名 `COH2 AI Lab`、类名 `RuleBasedSkirmishAI`、引擎API `AI_Enable`、路径、字段、原始命令及日志不做重命名，其含义由正文解释。
 
-历史记录的时间、指标、冻结事实、失败结果和原始证据不能因术语修订改变。原字节档案保留校验，提供带来源的修订阅读版；术语修订不能把历史失败改写为当前成功。当前状态另见 `combat_rebuild/CURRENT_QUERY_IMPLEMENTATION.json`。
+历史记录的时间、指标、冻结事实、失败结果和原始证据不能因术语修订改变。原字节档案保留校验，提供带来源的修订阅读版；术语修订不能把历史失败改写为当前成功。当前公开版的架构和评测边界见[架构与训练](ARCHITECTURE_AND_TRAINING.md)。

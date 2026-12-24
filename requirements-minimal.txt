@@ -1,0 +1,5 @@
+# Windows x64, CPython 3.12
+numpy>=1.26,<3
+psutil>=6,<8
+lupa>=2.2,<3
+huggingface_hub>=1,<3

@@ -1,6 +1,0 @@
-/outputs/
-__pycache__/
-.pytest_cache/
-!verified/pytest_final.log
-!verified/phase2/pytest.log
-!verified/phase3/pytest.log

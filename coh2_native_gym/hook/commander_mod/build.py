@@ -3,7 +3,8 @@ import os, subprocess
 import tempfile
 from sga import HERE, ROOT, Sga, require, save, sha
 
-BIN = ROOT/'game/Archive.exe'
+from sga import GAME
+BIN = GAME/'Archive.exe'
 GUID = {'A':'4c5f5631bab34b4091ce5a5dbc3cc562', 'B':'6db474b2f19446cb83abad163ecc922f'}
 NAME = {'A':'cm_fair_vp', 'B':'cm_pair_vp'}
 MASK = 'skin_pack + vehicle_decal + fatality'
@@ -92,6 +93,4 @@ def build(phase):
 
 
 if __name__=='__main__':
-    build('A')
-    if (HERE/'pair.scar').is_file():
-        build('B')
+    build('B')

@@ -17,6 +17,9 @@ sys.path[:0]=[str(BUILD/'python'),str(ROOT)]
 from episodes import FAIRNESS, Pool, free_space, load, run_worker, save
 from schedule import train_plan, smoke_plan, health_plan, paired_plan, select, admissible, summary, paired_report
 from guard import verify
+from promoter_coh2.settings import TRAINING
+KL = TRAINING["backbone_anchor_kl"]
+DUAL = TRAINING["dual_primary"]
 import continuation
 from pool_storage import scratch, recover_stale
 
@@ -41,7 +44,7 @@ def policy(run,version,host):
     return path
 
 
-def optimize(parent,anchor,dest,rows,work,quick=False,backbone_anchor_kl=.01):
+def optimize(parent,anchor,dest,rows,work,quick=False,backbone_anchor_kl=KL,reference=None):
     host=parent.stem
     files=[work/(r['key']+'.traj') for r in rows]
     try:
@@ -53,6 +56,8 @@ def optimize(parent,anchor,dest,rows,work,quick=False,backbone_anchor_kl=.01):
         child=dest/(host+'.bin')
         after=child.with_suffix('.opt')
         cmd=[PPO,anchor,parent,before if before.exists() else '-',child,after,*files]
+        if reference is not None:
+            cmd[1:1]=['--greedy-reference',reference]
         if backbone_anchor_kl!=.01:
             cmd[1:1]=['--backbone-anchor-kl',str(backbone_anchor_kl)]
         p=subprocess.run(cmd,capture_output=True,text=True,timeout=240,creationflags=subprocess.CREATE_NO_WINDOW)
@@ -61,6 +66,7 @@ def optimize(parent,anchor,dest,rows,work,quick=False,backbone_anchor_kl=.01):
         require(report.get('backbone_anchor_kl',.01)==backbone_anchor_kl and
                 all(math.isfinite(x) and x>=0 for x in report['kl']+report['anchor']) and
                 sum(report['kl'])<=.01,'invalid KL')
+        require(report['greedy_reference']==(reference is not None),'missing greedy reference')
         moves=report['tactics']
         require(len(moves)==len(ACTIONS) and report['anchor'][4]==report['kl'][4]==0 and
                 all(0<=m['step']<=.025 and all(0<=m[key]<=1 for key in ('before','after','mean_abs'))
@@ -81,7 +87,8 @@ def optimize(parent,anchor,dest,rows,work,quick=False,backbone_anchor_kl=.01):
             f.unlink(missing_ok=True)
 
 
-def batch(run,number,versions,pool,seed,deadline,health=False,german_soviet_games=None,backbone_anchor_kl=.01):
+def batch(run,number,versions,pool,seed,deadline,health=False,german_soviet_games=None,backbone_anchor_kl=KL,
+          references=None):
     name=f'round_{number:04d}'
     folder=run/name
     folder.mkdir()
@@ -109,8 +116,12 @@ def batch(run,number,versions,pool,seed,deadline,health=False,german_soviet_game
         if info['accepted']:
             for host in hosts:
                 rows=[r for r in games if r['host']==host and not r.get('error')]
+                reference=None
+                if references and host in references:
+                    reference=policy(run,'resume',host)
+                    require(sha(reference)==references[host]['sha'],'changed greedy reference')
                 rep=optimize(parents[host],policy(run,'initial',host),folder,rows,work,quick=health,
-                             backbone_anchor_kl=backbone_anchor_kl)
+                             backbone_anchor_kl=backbone_anchor_kl,reference=reference)
                 if rep['epochs']:
                     updated[host]=name
                 info['updates'][host]=rep
@@ -191,7 +202,7 @@ def smoke(run,pool,seed,deadline):
     return 0 if result['healthy'] else 2
 
 
-def evaluate(run,history,pool,seed,deadline,baseline=None,latest=False,eval_west=False,primary_weight=.7):
+def evaluate(run,history,pool,seed,deadline,baseline=None,latest=False,eval_west=False,primary_weight=TRAINING["primary_weight"]):
     baseline=baseline or dict.fromkeys(HOSTS,'initial')
     hosts=tuple(baseline)
     best=(history[-1]['versions'].copy() if latest and history else
@@ -236,11 +247,13 @@ def reserve(history,focus=False):
 
 def overnight(run,pool,seed,deadline,spec=None):
     from safety import no_games
-    spec=spec or dict(versions=dict.fromkeys(HOSTS,'initial'),first_round=1,german_soviet_games=7)
+    spec=spec or dict(versions=dict.fromkeys(HOSTS,'initial'),first_round=1,german_soviet_games=DUAL)
     versions=spec['versions'].copy()
     hosts=tuple(versions)
     options=dict(german_soviet_games=spec['german_soviet_games'])
-    if spec.get('backbone_anchor_kl',.01)!=.01:
+    if spec.get('parents'):
+        options['references']=spec['parents']
+    if spec.get('backbone_anchor_kl',KL)!=.01:
         options['backbone_anchor_kl']=spec['backbone_anchor_kl']
     history=[]
     failed=0
@@ -259,7 +272,7 @@ def overnight(run,pool,seed,deadline,spec=None):
             break
         if failed:
             time.sleep(10*failed)
-    weight=spec['german_soviet_games']/20 if hosts==('german',) else .7
+    weight=spec['german_soviet_games']/TRAINING['games_per_round'] if hosts==('german',) else TRAINING["primary_weight"]
     report=evaluate(run,history,pool,seed,deadline,spec['versions'],spec.get('eval_latest',False),
                     spec.get('eval_west',False),weight)
     scores={h:summary([r for b in history for r in b['games'] if r['host']==h and not r.get('error')])
@@ -300,7 +313,7 @@ def main(argv=None):
     group.add_argument('--short',action='store_true',help='paired 4+4 baseline, 3 training batches and 4+4 evaluation')
     group.add_argument('--overnight',action='store_true')
     group.add_argument('--dispatch',type=Path,help=argparse.SUPPRESS)
-    ap.add_argument('--seed',type=int,default=42)
+    ap.add_argument('--seed',type=int,default=TRAINING["seed"])
     for host in HOSTS:
         ap.add_argument('--resume-'+host,type=Path,metavar='BIN',
                         help='resume this side from a trained U1V2 .bin with adjacent .opt and .json')
@@ -308,7 +321,7 @@ def main(argv=None):
     ap.add_argument('--only-faction',choices=HOSTS,help='train one side for all 20 games and evaluate only it')
     ap.add_argument('--german-soviet-games',type=int,
                     help='Soviet Expert games, 7 or 8 of 10 (default 7), German focus 8..18 of 20 (default 16)')
-    ap.add_argument('--backbone-anchor-kl',type=float,default=.01,
+    ap.add_argument('--backbone-anchor-kl',type=float,default=KL,
                     help='joint backbone KL to frozen U1V1, step cap stays 0.01')
     ap.add_argument('--max-rounds',type=int,help='stop after this many batches within the overnight budget')
     ap.add_argument('--eval-latest',action='store_true',help='test the final update instead of ranking rollout parents')
@@ -323,15 +336,15 @@ def main(argv=None):
     if args.eval_west and not focus:
         ap.error('--eval-west requires --only-faction german')
     if args.german_soviet_games is None:
-        args.german_soviet_games=16 if focus else 7
+        args.german_soviet_games=TRAINING["focus_primary"]["german"] if focus else DUAL
     if args.german_soviet_games not in (range(8,19) if focus else (7,8)):
         ap.error('use 8..18 in German focus or 7..8 in dual mode')
     if not (math.isfinite(args.backbone_anchor_kl) and args.backbone_anchor_kl>0):
         ap.error('--backbone-anchor-kl must be finite and positive')
     if args.max_rounds is not None and (args.max_rounds<1 or args.max_rounds==1 and not args.eval_latest):
         ap.error('use at least two rounds for scored selection or --max-rounds 1 --eval-latest')
-    configured=bool(resume or args.only_faction or args.german_soviet_games!=7 or
-                    args.backbone_anchor_kl!=.01 or args.max_rounds or args.eval_latest or args.eval_west)
+    configured=bool(resume or args.only_faction or args.german_soviet_games!=DUAL or
+                    args.backbone_anchor_kl!=KL or args.max_rounds or args.eval_latest or args.eval_west)
     if args.reset_optimizer and not resume:
         ap.error('--reset-optimizer requires a resume path')
     if configured and not (args.overnight or args.plan):
@@ -341,7 +354,7 @@ def main(argv=None):
     if args.plan:
         data=dict(train=train_plan(args.seed,spec['first_round'],spec['german_soviet_games'],args.only_faction),
                   smoke=[] if args.only_faction else smoke_plan(args.seed),
-                  evaluation=paired_plan(args.seed,hosts,args.eval_west),seconds=36000,commander=FAIRNESS)
+                  evaluation=paired_plan(args.seed,hosts,args.eval_west),seconds=TRAINING["budget_seconds"],commander=FAIRNESS)
         if configured:
             data['continuation']=spec
         print(json.dumps(data,indent=2))
@@ -353,7 +366,7 @@ def main(argv=None):
         return 0
     with exclusive():
         start=time.time()
-        budget=4200 if args.smoke or args.health else 36000
+        budget=TRAINING["short_seconds"] if args.smoke or args.health else TRAINING["budget_seconds"]
         free_space()
         from safety import no_games,authorized
         idle=no_games()
@@ -370,7 +383,7 @@ def main(argv=None):
                 policy(run,version,h)
         if configured:
             spec['anchors']={h:load(run/'initial'/(h+'.json')) for h in hosts}
-        pool=Pool(1 if args.smoke else min(10,max(1,(os.cpu_count() or 2)//2)),digest)
+        pool=Pool(1 if args.smoke else min(TRAINING["max_workers"],max(1,(os.cpu_count() or 2)//2)),digest)
         save(run/'start.json',dict(seed=args.seed,start=start,budget=budget,workers=pool.workers,dll=pool.bridge,ppo=sha(PPO),
                                    **({'continuation':spec} if configured else {}),
                                    guard=verified,commander=FAIRNESS,processes=idle,account_check=ownership))

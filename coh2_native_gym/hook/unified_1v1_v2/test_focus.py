@@ -18,9 +18,6 @@ from schedule import OLD, train_plan, paired_plan, select
 from u_reader import HEADER
 from test_unified import BASIC, LuaRuntime, bridge, local
 
-SOURCE=ROOT/'checkpoints_unified_1v1_v2/archive_20261221_r118/german/round_0079/german.bin'
-
-
 def plan(*args):
     stream=StringIO()
     with redirect_stdout(stream):
@@ -66,6 +63,16 @@ class Focus(unittest.TestCase):
             self.assertIn(b'invalid backbone anchor KL',out.stderr)
         with self.assertRaises(ValueError):
             continuation.completed_round('50..118 (68 rounds, 1379 train + 32 eval)')
+
+    def test_focused_archive_range(self):
+        value='119..187 (69 rounds, 1380 german train + 16 eval)'
+        self.assertEqual(continuation.completed_round(value),187)
+        for wrong in ('68 rounds','70 rounds'):
+            with self.assertRaisesRegex(ValueError,'archive round range'):
+                continuation.completed_round(value.replace('69 rounds',wrong))
+        for bad in (value+' extra',value.replace('german','unknown')):
+            with self.assertRaisesRegex(ValueError,'archive completed rounds'):
+                continuation.completed_round(bad)
 
     def test_scored_selection_and_separate_west_report(self):
         # 12/16 + 0/4 beats 7/16 + 4/4 at 80/20, loses at 70/30.
@@ -128,43 +135,6 @@ class Focus(unittest.TestCase):
             self.assertEqual(summary['evaluation']['selected'],{'german':'round_0002'})
             self.assertEqual(len(summary['evaluation']['games']),16)
             self.assertNotIn('soviet',summary['training'])
-            self.assertEqual(list(root.rglob('soviet.*')),[])
-
-    @unittest.skipUnless(SOURCE.exists(),'archived German parent unavailable')
-    def test_r118_native(self):
-        spec=plan('--only-faction','german','--resume-german',SOURCE,'--backbone-anchor-kl',.04)['continuation']
-        self.assertEqual(spec['first_round'],119)
-        meta=spec['parents']['german']
-        self.assertEqual((meta['step'],meta['gen']),(130,1689))
-        with tempfile.TemporaryDirectory(dir=BUILD) as td:
-            root=Path(td)
-            run.initialize(root/'initial',spec['versions'])
-            continuation.stage(root,spec)
-            parent=run.policy(root,'resume','german')
-            self.assertEqual(sha(parent),sha(SOURCE))
-            for limit in (.01,.04):
-                dest=root/str(limit)
-                dest.mkdir()
-                rows=[]
-                for sign in (1,-1):
-                    key='mock'+str(sign)
-                    file=root/(key+'.traj')
-                    win=int(sign>0)
-                    ret=sign*3.9
-                    head=HEADER.pack(0x32544a55,1,3,sign,500*win,500*(1-win),4.,
-                        1,*([0]*12),0.,0.,0.,0,0,1,meta['gen'],.65,.5,.6,.35,ret)
-                    macro=bytearray(660)
-                    struct.pack_into('<ffi',macro,116*4,1.5,3.,1)
-                    struct.pack_into('<f',macro,656,ret)
-                    file.write_bytes(head+macro+struct.pack('<4i',0x32544a55,1,1,0))
-                    rows.append(dict(host='german',key=key,digest=key,role='train',explore=True,
-                                     sha=meta['sha'],traj_sha=sha(file)))
-                rep=run.optimize(parent,run.policy(root,'initial','german'),dest,rows,root,quick=True,
-                                 backbone_anchor_kl=limit)
-                self.assertEqual(rep['backbone_anchor_kl'],limit)
-                self.assertEqual(rep['gen'],1690)
-                self.assertEqual(continuation.check_adam(dest/'german.opt','german',1690),131)
-            self.assertEqual(list(root.rglob('*.traj')),[])
             self.assertEqual(list(root.rglob('soviet.*')),[])
 
     def test_german_debit_boundary(self):

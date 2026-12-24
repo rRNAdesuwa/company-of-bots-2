@@ -1,8 +1,7 @@
 """R1 observations plus candidate geometry, one final authorized dispatch."""
-from tactical_v2_scar import library as source
+from policy import ROOT
 from bridge import local, instrument as attach
-from weapons import priors
-TRIAL=None
+
 
 
 def once(t,a,b):
@@ -91,8 +90,9 @@ def terrain(t):
     return t
 
 
-def library():
-    t=source()
+def library(profiles):
+    parts = ("fieldcraft_exec", "tactical_v2_view", "hook/tactical_v2/cover", "tactical_v2")
+    t = "\n".join((ROOT / (name + ".scar")).read_text("utf8") for name in parts)
     # Protect a selected movement / construction until readback or danger.
     t=once(t,'row and row.capture and (r.act==3 or r.act==5)',
            '(row and row.capture and r.act~=2 and r.act~=3 and r.act~=4) or (other and other.capture)')
@@ -117,7 +117,7 @@ def library():
            'if not e or Player_GetID(Squad_GetPlayerOwner(e.sq))~=Player_GetID(V.player) or not TTC2_Members(e.sq) or not repair(e.sq)')
     t=once(t,'if not b or not TTC2_Members(b.sq) or not Squad_CanCastAbilityOnSquad',
            'if not b or Player_GetID(Squad_GetPlayerOwner(b.sq))~=Player_GetID(V.player) or not TTC2_Members(b.sq) or not Squad_CanCastAbilityOnSquad')
-    t=once(t,'    local function candidate(',priors()+local('features')+'\n    local function candidate(')
+    t=once(t,'    local function candidate(',profiles+local('features')+'\n    local function candidate(')
     # Keep the dispatched opcode. A goal alone also describes ATK and AMOVE.
     # Log each visible enemy squad once for the German matchup audit. Only
     # consume snapshots already filtered by both squad and position visibility.
@@ -183,18 +183,11 @@ def library():
         for _,q in pairs(tx) do result(q.r,5,"terminal") end
         for _,r in ipairs(book.fixture or {}) do result(r,5,"external_validation") end""")
     t=terrain(t)
-    if TRIAL and TRIAL[0]=='armor':
-        # Scripted lab has no base intentions. Initialize the same empty map
-        # the regular planner builds before evaluating a paid opportunity.
-        t=once(t,'if CM_DUAL and CM_PLAN~="combat" then return "" end',
-              'if CM_DUAL and CM_PLAN~="combat" then orders={} return "" end')
-    if TRIAL and TRIAL[0] in ('armor','battery'):
-        t=once(t,'local function paidPlan(lines)',local('fixture_launch')+'\nlocal function paidPlan(lines)')
     return t
 
 
-def instrument(t):
-    t=once(t,'local function Gym_NewSlot(',library()+'\nlocal function Gym_NewSlot(')
+def instrument(t, track, profiles):
+    t=once(t,'local function Gym_NewSlot(',library(profiles)+'\nlocal function Gym_NewSlot(')
     # Both entity maps come from the spawned EGroup, so validate identity
     # and owner without using squad-member life state on buildings or flags.
     t=once(t,'e~=nil and Entity_IsSpawned(e)==true and Entity_GetGameID(e)==id',
@@ -238,4 +231,4 @@ local function Gym_ExecCommands(''')
                 elseif role==2 then uidx=sov and 5 or 2
                 else uidx=-1 end
             end''')
-    return attach(t,TRIAL)
+    return attach(t,track)

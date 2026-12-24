@@ -1,0 +1,22 @@
+{
+  "build": "hook/build/unified_1v1_v2",
+  "visible": "hook/build/realtime_unified_1v1_v2",
+  "bridge": "bin/Release/coh2_fastsim_bridge.dll",
+  "optimizer": "Release/joint_ppo.exe",
+  "pool": "local/native_gym_workers",
+  "seed": "sov_d2_fix_1215_w00",
+  "rules": "local/rules/blueprints.jsonl",
+  "game": "game",
+  "parents": "coh2_native_gym/checkpoints_unified_1v1/20261218_025002_56472",
+  "duplex": "coh2_native_multimodal/verified/phase3/unified_duplex.mja",
+  "duplex_sha256": "bd9129e79516c52d3c51e13df34a9ef4efbe6ff31c109b7e70ac39bb5496ba99",
+  "weights": {
+    "soviet": "weights/best/soviet_v2_champion.bin",
+    "german": "weights/best/german_v2_r258_aligned.bin"
+  },
+  "demo_timeout": 7200,
+  "display": [
+    2560,
+    1440
+  ]
+}

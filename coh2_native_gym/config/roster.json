@@ -1,0 +1,97 @@
+{
+  "allies": [
+    "soviet",
+    "aef",
+    "british"
+  ],
+  "axis": [
+    "german",
+    "west_german"
+  ],
+  "hosts": [
+    "soviet",
+    "german"
+  ],
+  "codes": {
+    "soviet": "S",
+    "aef": "A",
+    "british": "B",
+    "german": "G",
+    "west_german": "W"
+  },
+  "aliases": {
+    "usf": "aef",
+    "american": "aef",
+    "okw": "west_german"
+  },
+  "opponents": {
+    "soviet": [
+      "german",
+      "west_german"
+    ],
+    "german": [
+      "soviet",
+      "aef",
+      "british"
+    ]
+  },
+  "maps": [
+    {
+      "id": "across_the_rhine_2v2",
+      "label": "Across the Rhine",
+      "scenario": "4p_across_the_rhine",
+      "slots": 4,
+      "direct_start_supported": true
+    },
+    {
+      "id": "arnhem_checkpoint",
+      "label": "Arnhem Checkpoint",
+      "scenario": "2p_arnhem_checkpoint",
+      "slots": 2,
+      "direct_start_supported": true
+    },
+    {
+      "id": "crossing_in_the_woods",
+      "label": "Crossing in the Woods",
+      "scenario": "2p_crossing_in_the_woods",
+      "slots": 2,
+      "direct_start_supported": true
+    },
+    {
+      "id": "angoville",
+      "label": "Angoville",
+      "scenario": "2p_angoville_farms",
+      "slots": 2,
+      "direct_start_supported": true
+    },
+    {
+      "id": "crossroads",
+      "label": "Crossroads",
+      "scenario": "crossroads",
+      "slots": 2,
+      "direct_start_supported": true
+    },
+    {
+      "id": "caen",
+      "label": "Caen",
+      "scenario": "2p_caen",
+      "slots": 2,
+      "direct_start_supported": true
+    },
+    {
+      "id": "bayeux",
+      "label": "Bayeux",
+      "scenario": "2p_bayeux",
+      "slots": 2,
+      "direct_start_supported": true
+    },
+    {
+      "id": "novgorod_outskirts",
+      "label": "Novgorod Outskirts",
+      "scenario": "2p_novgorodoutskirts",
+      "slots": 2,
+      "direct_start_supported": true
+    }
+  ],
+  "soft_timeout": 600
+}

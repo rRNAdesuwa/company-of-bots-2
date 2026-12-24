@@ -1,0 +1,190 @@
+{
+  "version": 1011,
+  "settings": {
+    "window": [
+      1,
+      1,
+      1
+    ],
+    "shadows": [
+      2,
+      0,
+      2
+    ],
+    "postprocessing": [
+      4,
+      0,
+      1
+    ],
+    "refreshratedenominator": [
+      7,
+      100,
+      2
+    ],
+    "musicvolume": [
+      8,
+      219,
+      2
+    ],
+    "soundquality": [
+      11,
+      2,
+      2
+    ],
+    "graphicsquality": [
+      13,
+      5,
+      2
+    ],
+    "modeldetail": [
+      14,
+      511,
+      2
+    ],
+    "soundreverb": [
+      15,
+      2,
+      2
+    ],
+    "effectsfidelity": [
+      16,
+      3,
+      2
+    ],
+    "texturedetail": [
+      18,
+      2,
+      2
+    ],
+    "worldviewquality": [
+      19,
+      2,
+      2
+    ],
+    "physics": [
+      23,
+      3,
+      2
+    ],
+    "reflections": [
+      24,
+      0,
+      1
+    ],
+    "sfxvolume": [
+      25,
+      219,
+      2
+    ],
+    "width": [
+      28,
+      640,
+      2
+    ],
+    "verticalsync": [
+      29,
+      0,
+      2
+    ],
+    "ambocclquality": [
+      31,
+      0,
+      2
+    ],
+    "soundfrequency": [
+      32,
+      44100,
+      2
+    ],
+    "shrubsdetail": [
+      34,
+      1,
+      2
+    ],
+    "shaderquality": [
+      35,
+      0,
+      2
+    ],
+    "mastervolume": [
+      37,
+      219,
+      2
+    ],
+    "screengamma": [
+      38,
+      3,
+      2
+    ],
+    "soundconfig": [
+      39,
+      7,
+      2
+    ],
+    "hudscale": [
+      40,
+      255,
+      2
+    ],
+    "raindetail": [
+      42,
+      2,
+      2
+    ],
+    "antialiasing": [
+      43,
+      0,
+      2
+    ],
+    "height": [
+      44,
+      360,
+      2
+    ],
+    "modelquality": [
+      45,
+      1,
+      2
+    ],
+    "effectsdensity": [
+      46,
+      3,
+      2
+    ],
+    "modelanimationdetail": [
+      47,
+      1,
+      2
+    ],
+    "terraindetail": [
+      49,
+      3,
+      2
+    ],
+    "showunitocclusion": [
+      50,
+      1,
+      1
+    ],
+    "speechvolume": [
+      51,
+      219,
+      2
+    ],
+    "snowdetail": [
+      52,
+      3,
+      2
+    ],
+    "soundvoices": [
+      53,
+      128,
+      2
+    ],
+    "refreshratenumerator": [
+      54,
+      6000,
+      2
+    ]
+  }
+}

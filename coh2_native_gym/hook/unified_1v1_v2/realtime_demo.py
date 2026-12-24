@@ -2,11 +2,10 @@
 from __future__ import annotations
 
 import argparse
-from contextlib import contextmanager, redirect_stdout
+from contextlib import contextmanager
 import ctypes
 from dataclasses import replace
 from datetime import datetime
-import io
 import json
 import os
 from pathlib import Path, PureWindowsPath
@@ -19,22 +18,17 @@ import uuid
 
 HERE = Path(__file__).resolve().parent
 GYM = HERE.parents[1]
-BUILD = GYM / "hook/build/realtime_unified_1v1_v2"
-BRIDGE = BUILD / "bin/Release/coh2_fastsim_bridge.dll"
-BRIDGE_SHA = BRIDGE.with_suffix(".sha256").read_text().strip()
-DUPLEX_SHA = "bd9129e79516c52d3c51e13df34a9ef4efbe6ff31c109b7e70ac39bb5496ba99"
-OUTPUT = BUILD / "demos"
-DEFAULTS = {h:(BUILD/(h+'.bin'),g) for h,g in [('soviet',1639),('german',1645)]}
+sys.path.insert(0, str(GYM))
+from promoter_coh2.settings import RUNTIME, LABELS, TRAINING
 from reporting import collect, FAIRNESS
-LABELS = dict(reverse="倒车", green="绿盾", sandbag="沙包", merge="补员（苏军合并）",
-              repair="战地维修", recrew="捡架设", evade="规避压制",
-              guard="近卫步兵",heavy_mortar="一二〇毫米重迫击炮",mark="标记载具",t3485="八五型中型坦克",
-              crew_repair="车组维修",command_panzer="四号指挥坦克",lefh="一〇五毫米榴弹炮",
-              halftrack="二五〇半履带车",optics="双筒镜",emergency_repair="紧急维修",
-              tm35="苏军地雷",demo="炸药包",teller="反坦克地雷",s_mine="反步兵雷场",
-              barrage="榴弹炮弹幕",contact="接敌改令",finish="补刀与倒车")
+
+BUILD = GYM / RUNTIME["visible"]
+BRIDGE = BUILD / RUNTIME["bridge"]
+DUPLEX_SHA = RUNTIME["duplex_sha256"]
+OUTPUT = BUILD / "demos"
+DEFAULTS = {key: GYM.parent / path for key, path in RUNTIME["weights"].items()}
 FAULTS = ("FATAL_", " ERR:", "Gym_Init FAILED", "fallback fresh", "GYM_TRAJ_ERROR")
-MATCH_TIMEOUT = 7200.
+MATCH_TIMEOUT = RUNTIME["demo_timeout"]
 
 
 @contextmanager
@@ -42,7 +36,7 @@ def clean_environment():
     """Keep local profile selection, exclude inherited training and script overrides."""
     def managed(key):
         return (key.startswith(("COH2_", "COH2AILAB_", "PROMOTER_")) and
-                key != "COH2_LOCAL_ITEMS_DIR") or key in ("TEMP", "TMP")
+                key not in ("COH2_LOCAL_ITEMS_DIR", "COH2_WORKER_POOL", "COH2_BLUEPRINTS", "COH2_GAME_DIR", "COH2_DUPLEX_WEIGHTS")) or key in ("TEMP", "TMP")
 
     old = {k: v for k, v in os.environ.items() if managed(k)}
     try:
@@ -62,8 +56,7 @@ def project_imports():
     old, bytecode = sys.path[:], sys.dont_write_bytecode
     try:
         sys.dont_write_bytecode = True
-        sys.path[:0] = [str(HERE), str(BUILD / "python"), str(GYM), str(GYM / "commander_audit")]
-        sys.path.append(str(GYM / "hook/build/p5/pytest_deps"))  # project Lua 5.1 compiler
+        sys.path[:0] = [str(HERE), str(GYM / RUNTIME["build"] / "python"), str(GYM)]
         yield
     finally:
         sys.path[:] = old
@@ -71,12 +64,9 @@ def project_imports():
 
 
 with project_imports(), clean_environment():
-    try:
-        import psutil
-    except ModuleNotFoundError:  # system Python can use the project's installed Windows wheel
-        sys.path.append(str(Path.home() / ".conda/envs/Promoter_COH2/Lib/site-packages"))
-        import psutil
-        sys.path.pop()
+    # Bind the pinned extension to this installation even in a relocated tree.
+    os.environ["COH2_GYM_EXT_SCAR"] = str(GYM / "rl_gym_ext.scar")
+    import psutil
     import realtime_duel as rt
     import isolated_stage as iso
     import duplex_live
@@ -127,7 +117,7 @@ def require_idle():
 
 
 def checkpoint(faction, override, copy):
-    default, expected_gen = DEFAULTS[faction]
+    default = DEFAULTS[faction]
     path = (override or default).resolve(strict=True)
     require(path.suffix.lower() == ".bin" and path.stat().st_size == 16 + 4*N, "U1V2 .bin size")
     digest = sha(path)
@@ -139,11 +129,7 @@ def checkpoint(faction, override, copy):
         require((record["gen"], record["sha"]) == (gen, digest), "checkpoint metadata mismatch")
         source = "checkpoint metadata"
     if path == default:
-        from policy import warm
-        reference=copy.with_name("parent.bin")
-        warm(faction,reference)
-        require((gen,digest)==(expected_gen,sha(reference)), "U1V2 parent mismatch")
-        source = "pinned evaluation"
+        require(meta.is_file(), "Missing official checkpoint metadata")
     # Keep the native ANSI path short and stable, even for arbitrary Unicode overrides.
     shutil.copyfile(path, copy)
     require(weights(copy, faction, digest) == gen, "private checkpoint differs")
@@ -151,7 +137,7 @@ def checkpoint(faction, override, copy):
 
 
 def make_request(args):
-    roster = ro.make("demo", [args.faction, args.opponent], args.map, 42)
+    roster = ro.make("demo", [args.faction, args.opponent], args.map, TRAINING["seed"])
     request = ro.request(roster, MATCH_TIMEOUT)
     runtime = replace(request.runtime, speed=1., disable_rendering=False, suppress_present=False,
                       save_replays=args.save_replay, export_replays_to_playback=False)
@@ -179,11 +165,14 @@ def environment(pool, stage, roster, model, traj):
         yield logs
 
 
-def scripts(pool, roster, request):
+def scripts(pool, roster, request, *, dry_run):
     scar, script = pool / "seat.scar", pool / "promoter_session.lua"
     with project_imports():
         from lupa.lua51 import LuaRuntime
-        u_scar.build(scar, roster)
+        if dry_run:
+            scar.write_text(u_scar.syntax_preview(roster), encoding="utf8", newline="\n")
+        else:
+            u_scar.build(scar, roster)
         script.write_text(rt._render_hosted_match_lua(request), encoding="utf8", newline="\n")
         # Syntax only. No execution of the hosted session or SCAR code.
         lua = LuaRuntime()
@@ -196,17 +185,17 @@ def scripts(pool, roster, request):
     return scar, script
 
 
-def visible_adapter(stage, scar, sound):
+def visible_adapter(stage, scar, sound, bridge_sha):
     user = stage / "user"
     display, flags = rt.demo_display(user, False)
-    require(not flags and not display["windowed"] and (display["width"], display["height"]) == (2560, 1440),
+    require(not flags and not display["windowed"] and (display["width"], display["height"]) == tuple(RUNTIME["display"]),
             f"需要 2560×1440 原生全屏，当前显示模式为 {display}")
     required = ("-nomovies",) if sound else ("-nomovies", "-nosound", "-nospeech", "-nospeechcache")
     cfg = rt.NativeAdapterConfiguration(
         policy_path=stage / "authorization.json",
         arguments=("-multiple_instances", "-userdir", str(user), *required),
         required_steam_launch_options=required, launch_via_steam=False,
-        hook_dll=BRIDGE, expected_hook_sha256=BRIDGE_SHA,
+        hook_dll=BRIDGE, expected_hook_sha256=bridge_sha,
         control_pipe_prefix="COH2AILAB_LOOP_CTL_", bootstrap_marker_name=rt.CAPABILITY_MARKER_NAME,
         session_scar_path=scar, expected_session_scar_sha256=sha(scar),
         capability_session_observer=True, session_loop=True, hide_game_window=False,
@@ -264,23 +253,6 @@ def commentary(out, info):
                 info["error"] = str(exc)
 
 
-def commander_slots(session, cfg, stage, binding, info):
-    """Use the exact-build read-only audit after authorization. Persist no inventory."""
-    try:
-        with project_imports(), redirect_stdout(io.StringIO()):
-            import observe_stage
-            observe_stage.observe(session, cfg, stage, stage)
-        doc = episodes.load(stage / "handoff.json")
-        require(doc["pid"] == session.pid, "commander session mismatch")
-        slots = {key: doc["setup_types"][str(binding[key][0])] for key in ("own", "enemy")}
-        require(all(len(group) == 3 and all(len(pair) == 2 for pair in group)
-                    for group in slots.values()), "incomplete slot observation")
-        info.update(status="observed", setup_types=slots)
-    except Exception as exc:
-        # A wrapper type cannot prove an entitlement, a selected commander or an ability.
-        info.update(status="unknown", error=type(exc).__name__)
-
-
 def verify_opening(log, roster, binding, model, gen):
     require(not any(token in log for token in FAULTS), "native bridge fault")
     if "GYM_STEP #1 " not in log:
@@ -303,7 +275,6 @@ def watch(adapter, session, stage, log, result, model):
     first = adapter._state(session).observer_initial[1]
     binding = u_worker.verify_world(roster, first)
     result.update(binding=binding, players=first.players)
-    commander_slots(session, adapter.configuration, stage, binding, result["commander"])
     print(json.dumps({"commander": result["commander"]}, ensure_ascii=False), flush=True)
     start = progress = auth = time.monotonic()
     sequence = -1
@@ -467,7 +438,8 @@ def stage_game(pool, stage, faction, scar):
     manifest = iso.stage_private(stage, scar, True)
     require(manifest["battle_sha256"] == u_worker.IMAGE and Path(manifest["user_data"]) == stage / "user",
             "unrecognized private build")
-    from safety import clear_loose
+    from safety import authorized, clear_loose
+    authorized()
     clear_loose(stage)
     iso.select_duel_faction(stage, faction)
     rt.smoke_gym.register_battle_build(manifest)
@@ -498,13 +470,14 @@ def run(args):
     if not args.dry_run:
         require_idle()
     roster, request = make_request(args)
+    BRIDGE_SHA = BRIDGE.with_suffix(".sha256").read_text("ascii").strip()
     require(BRIDGE.is_file() and sha(BRIDGE) == BRIDGE_SHA, "missing or changed realtime_unified_1v1_v2 DLL")
     if args.duplex:
         require(sha(rt.DUPLEX) == DUPLEX_SHA, "Phase 3 MJA4 SHA mismatch")
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
     out = OUTPUT / f"{stamp}_{args.faction}_vs_{args.opponent}"
     require(out.resolve() == out, "unexpected demo output link")
-    result = dict(dry_run=args.dry_run, output_dir=str(out), faction=args.faction, opponent=args.opponent,
+    result = dict(dry_run=args.dry_run, scar_mode="syntax_only" if args.dry_run else "authorized", output_dir=str(out), faction=args.faction, opponent=args.opponent,
                   difficulty=args.difficulty, map_id=args.map, map_idx=ro.MAPS.index(args.map),
                   scenario=roster["scenario"], roster=roster, explore=0, speed=request.runtime.speed,
                   with_sound=args.with_sound, save_replay=request.runtime.save_replays,
@@ -520,19 +493,24 @@ def run(args):
         result["model"] = checkpoint(args.faction, args.model, model)
         traj.mkdir()
         with environment(pool, stage, roster, model, traj) as logs:
-            scar, script = scripts(pool, roster, request)
+            scar, script = scripts(pool, roster, request, dry_run=args.dry_run)
             result.update(source_scar_sha256=sha(scar), session_lua_sha256=sha(script))
             if args.dry_run:
-                # Exercise the real full-screen edit on a throwaway copy only.
+                # Compile only. Never create a launch adapter or inspect personal inventory.
                 user = stage / "user"
                 user.mkdir(parents=True)
-                shutil.copyfile(rt.smoke_gym.TEMPLATE_GFX_CFG, user / "configuration_system.lua")
+                iso.write_display(user)
                 if args.duplex:
                     probe_duplex()
                     result["duplex"]["load_verified"] = True
             else:
                 scar = stage_game(pool, stage, args.faction, scar)
-            adapter, display = visible_adapter(stage, scar, args.with_sound)
+            if args.dry_run:
+                display, flags = rt.demo_display(user, False)
+                result.update(display=display, display_compatible=[display["width"], display["height"]] == RUNTIME["display"],
+                              authorization="not_checked_offline", launch=False)
+                return result
+            adapter, display = visible_adapter(stage, scar, args.with_sound, BRIDGE_SHA)
             result.update(display=display, arguments=adapter.configuration.arguments,
                           disable_rendering=request.runtime.disable_rendering,
                           suppress_present=request.runtime.suppress_present,
@@ -544,10 +522,6 @@ def run(args):
                               "COH2_GYM_FACTION", "COH2_GYM_DIFF", "COH2_GYM_MODEL_PATH",
                               "COH2_GYM_SEED", "COH2_P5_SCHEMA", "COH2_P5_SLOTS", "COH2_P5_SCENARIO",
                               "COH2_P5_DIGEST")})
-            if args.dry_run:
-                with tempfile.TemporaryFile(dir=pool) as test:
-                    test.write(b"U1V2")
-                return result
             out.mkdir(parents=True)
             episodes.save(out / "demo_config.json", result)
             print(f'[1x] {args.faction} vs {args.opponent}  {args.map}  2560×1440 {display["hz"]} Hz\n'

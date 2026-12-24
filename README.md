@@ -1,72 +1,67 @@
-# Company of Alphas 2 (`company-of-alphas-2`)
+# Company of Bots 2
 
-> **License:** [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE) (`SPDX-License-Identifier: LicenseRef-MITNC-1.0`)
+在《英雄连 2》的本地隔离对局中，作战模型每次接收可见战场状态，选择宏观行动、微操和目标点。SCAR 将命令交给引擎，并在后续帧核对结果。项目同时提供无头训练、1× 全屏演示，以及只读的纯中文无 Embedding 原生全双工多模态模块。
 
-Real-engine **Company of Heroes 2 (CoH2)** neural network training stack, **Dual-Brain CfC LNN-MoE** unified end-to-end RL backbone (`U1V2`), pure-Chinese **Full-Duplex Multimodal INTACT-JEPA** commentary/control module, headless C11 fidelity simulation lab, and native `RelicCoH2.exe` SCAR/C++ bridge.
+[下载 Windows x64 最小运行包](https://github.com/rRNAdesuwa/company-of-bots-2/releases/download/v2.0.0/company-of-bots-2-minimal-runtime-v2.0.0-win64.zip) · [获取权重](https://huggingface.co/rrnadesu/company-of-bots-2) · [架构与训练](docs/ARCHITECTURE_AND_TRAINING.md) · [自动部署手册](AGENTS.md) · [MITNC-1.0](LICENSE)
 
-Model checkpoints (`.bin` / `.mja` / `.pt` weights) are hosted separately in the matching Hugging Face repository (under the same **MITNC-1.0** license):
-- **Hugging Face (Private)**: `https://huggingface.co/rrnadesu/company-of-alphas-2`
+## 先跑一次离线干检
 
-## Architecture Overview
-
-- **`coh2_native_gym/`** — Direct on-engine `RelicCoH2.exe` native gym, C++ fastsim/realtime bridges, and unified end-to-end PPO trainers:
-  - [`hook/unified_1v1_v2/`](coh2_native_gym/hook/unified_1v1_v2/): **Unified 1v1 V2 (`U1V2`, `102,377` params)** joint end-to-end backbone with pure victory/VP RL gradients (`2.5 * win + 1.4 * dVP / 500`), 5-faction Allies-vs-Axis Expert AI (`diff=3`) matchmaking, compliant owned-commander integration (Soviet `5575` Guards Motor Coordination Tactics & Ostheer `6117` German Mechanized Doctrine), engineer mines & demolition charges, 4 real-combat micro/repair/contact/kill-confirmation fixes, and 1× native fullscreen demo runner (`realtime_demo.py`).
-  - [`hook/unified_1v1/`](coh2_native_gym/hook/unified_1v1/): Preserved **Unified 1v1 V1** joint backbone & 1× fullscreen realtime showcase runner (2/2 live fullscreen wins vs Soviet Expert AI: `VP 20-0` & `VP 118-0`).
-  - [`hook/commander_mod/`](coh2_native_gym/hook/commander_mod/): Compliant local-ownership-verified commander (`5575` / `6117`) and engineer mine/demo-charge SCAR/C++ atomic probe & closure suite (10/10 commander skills + 4/4 mines/demo verified on real engine).
-  - [`hook/p5/`](coh2_native_gym/hook/p5/) & [`hook/p6/`](coh2_native_gym/hook/p6/): 5-faction `RosterV1` (`269` blueprints) and parked Phase 6 `2v2/3v3/4v4` team-game expansion stack.
-  - [`hook/tactical_v2/`](coh2_native_gym/hook/tactical_v2/) & [`ttc2/`](coh2_native_gym/ttc2/): Tactical V2 sidecar / reverse / cover / sandbag / recrew / field-repair / merge verification suite.
-  - [`multi_faction_team_audit/`](coh2_native_gym/multi_faction_team_audit/): Engineering audit reports, hotfix root-cause analyses, and verification logs.
-- **`coh2_multimodal_jepa/`** — Pure-Chinese **Full-Duplex Multimodal INTACT-JEPA** (`nn.Embedding`-free, continuous-time CfC LNN-MoE shared manifold, `0.092 ms` C11 streaming latency, live shadow commentary in `realtime_demo.py`).
-- **`coh2_sim_lab/`** — Core C11 headless simulation lab & early Dual-Brain CfC LNN-MoE (`61,152` params) ES trainer with unpacked RGD tables and 5 extracted `.coh2map` maps.
-- **`project/`**, **`combat_rebuild/`**, **`fresh_start_20261006_trial/`** — Reverse-engineered SCAR observer/executor transport, player-view verification, and native `RelicCoH2.exe` harness.
-- **`AGENTS.md` & `docs/TERMINOLOGY.md`** — Project terminology and reporting standards.
-
-## Verified Milestones (Real `RelicCoH2.exe`, Standard 1.0× Human Resources, 500 VP, Built-in Expert AI `diff=3`)
-
-### 1. Unified 1v1 V2 (`U1V2`, Joint End-to-End Backbone + Owned Commanders `5575`/`6117` + Mines/Demo)
-- **Soviet Champion (`archive_20261221_r118/soviet/round_0052/soviet.bin`) — Frozen Deterministic (`explore=0`) PASSED**:
-  - **`5/8 (62.5%, +132.5 dVP)`** vs Ostheer Expert AI (`cmd_fail=0`; combined 16-game deterministic with `round_0048` base: **`11/16 = 68.75%, +112.7 dVP`**, `T4=16/16`, `mt=49`).
-  - Confirmed autonomous `explore=0` real-engine effects across 8 games: `T-34/85=12 (15/15)`, `Mark Vehicle=4`, `TM-35=24`, `Demo Charge=11 (12/12)`, `evade=33`, `green=14`, `sandbag=3`, `contact=32`, `finish=21 (37/37)`, `repair=31 (45/45)`, `merge=31 (34/34)`, `recrew=21`.
-- **Ostheer R119–R187 Focus Sprint (`archive_20261223_german_r187/`, 1,380 train games, `explore=1`)**:
-  - Overall `612/1,380 (44.35%, -16.89 dVP)`: vs USF **`72.5% (+154.8 dVP)`**, vs UKF **`68.1% (+131.9 dVP)`**, vs Soviet **`37.9% (-57.0 dVP)`** (4th consecutive jump: `23.3% → 28.9% → 33.3% → 37.9%`).
-  - Peak streak R178–R183: 6 straight winning rounds (`66/120 = 55.0%, +50.8 dVP`), with `round_0177` hitting **`10/16 (62.5%, +47.4 dVP)`** vs Soviet Expert AI (`13/20 +75.3` overall). Peak late checkpoints (`round_0177` / `round_0178` / `round_0182`) are archived for 16-game deterministic (`explore=0`) evaluation.
-
-### 2. Unified 1v1 V1 Fullscreen 1× Realtime Demos (`hook/unified_1v1/realtime_demo.py`)
-- **Ostheer `round_0046` vs Soviet Expert AI (`across_the_rhine_2v2`, 2560×1440 fullscreen 1×, 0 commanders vs enemy 3 commanders)**: **2/2 Live Wins** — `VP 20-0` comeback (`49m24s`, `cmd_fail=0`, `1,159` Chinese commentary utterances) and `VP 118-0` (`55m00s`, `cmd_fail=0`, `reverse 10/10`, `1,394` commentary utterances).
-
-### 3. Early Dual-Brain CfC LNN-MoE Frozen 1v1 Baseline & Pure-Chinese Full-Duplex INTACT-JEPA
-- **Real-CoH2 Native Gym (`explore=0`, 8-map pool)**: Soviet `gen1587` **`62.50%` (`35/56`)**, Ostheer `gen1595` **`56.25%` (`18/32`, `+35.56 dVP`)**.
-- **Phase 3 Full-Duplex Multimodal INTACT-JEPA**: Pure-obs joint action acc **`63.80%`** (> Pure-Action `62.58%`), `0.09245 ms` streaming latency, `100%` mid-utterance barge-in yield (`95.13%` immediate next-tick action pivot).
-
-## Quick Start
-
-### Download Model Weights from Hugging Face
+在 Windows 10/11 x64 上将 Release ZIP 解压到一个新目录。打开 PowerShell，切换到解压目录，使用 CPython 3.12 x64。安装前按 `QUICKSTART.md` 校验 `MANIFEST.sha256`。源码开发者另见[从源码构建](docs/ARCHITECTURE_AND_TRAINING.md#从源码构建)。
 
 ```powershell
+python -m pip install -r requirements-minimal.txt
 $env:HF_HUB_DISABLE_XET = "1"
-hf download rrnadesu/company-of-alphas-2 --local-dir weights
+hf download rrnadesu/company-of-bots-2 --include "best/*" "MANIFEST.json" "LICENSE" --local-dir weights
+$entry = "coh2_native_gym\hook\unified_1v1_v2"
+python -B "$entry\realtime_demo.py" --dry-run --no-sound --no-duplex --no-save-replay --faction soviet --opponent german --difficulty 3 --map across_the_rhine_2v2 --model weights\best\soviet_v2_champion.bin
 ```
 
-### Run Unified 1v1 V2 Fullscreen Realtime Demo
+退出码应为 0。检查 JSON 中的 `launch=false`、`scar_mode="syntax_only"`、阵营、代数和哈希。干检编译不可部署的 Lua/SCAR 预览，既不启动游戏，也不检查玩家库存。`display_compatible=false` 表示当前主屏不满足实机演示要求。
+
+**实机有额外前提。** 需要正版 Steam 游戏、有效本地档案、本人拥有的 5575 和 6117、匹配版本的本地规则索引以及独立私有副本。完成[实机准备](AGENTS.md#实机准备)并确认没有游戏进程后，才能明确选择启动演示。运行包不附带游戏文件、库存、第三方凭证或权重。
+
+## 已发布的模型
+
+下表是历史**模型对战内置专家 AI** 的测试记录。dVP 是每局己方剩余胜利点减去对方剩余胜利点的平均值。V2 评测使用 `explore=0`。
+
+| 权重，位于 `best/` | 使用场景 | 历史结果 |
+| --- | --- | --- |
+| `soviet_v2_champion.bin` | 苏军 V2，R52 | 对东德单组 5/8，+132.5 dVP。合并 11/16，68.75%，+112.7 dVP |
+| `german_v2_r258_aligned.bin` | 东德 V2，R258，训练与评测行为对齐后 | 对苏军 4/8，+10.88 dVP |
+| `german_v2_r177_peak.bin` | 东德 V2，R177，跨阵营比较 | 对苏军 8/16，+38.38 dVP。对美英合计 4/4，+416.0 dVP |
+| `german_v1_showcase.bin` | 东德 V1，R46，旧版展示与 V2 训练锚点 | 1× 全屏对苏军 2/2，终局 VP 为 20–0、118–0 |
+| `unified_duplex.mja` | MJA4 中文流式推理 | 离线复核，两种子直接联合准确率均值 63.80%，无实机胜率结论 |
+
+R258 对苏军的八局回读中，工兵修车生效 24 次、炮镜 11 次、紧急维修 4 次、两种地雷合计 14 次、补刀与倒车组合动作 17 次。完整计数见 [HF 清单](https://huggingface.co/rrnadesu/company-of-bots-2/blob/main/MANIFEST.json)。小样本、对手组成和引擎随机性都会影响比较。未核实的战报加成差异见[训练边界](docs/ARCHITECTURE_AND_TRAINING.md#结果与边界)。
+
+## 代码按职责划分
+
+| 层 | 入口 | 职责 |
+| --- | --- | --- |
+| JSON | [共享配置](coh2_native_gym/config)、[多模态配置](coh2_native_multimodal/architecture.json) | 八图池、阵营、单位、技能、24 个动作、先验、超参和部署路径 |
+| C / C++ | [V2](coh2_native_gym/hook/unified_1v1_v2)、[C 运行时](coh2_native_multimodal/c_runtime) | 循环主干、战术打分、轨迹校验、PPO 更新和 MJA4 逐事件推理 |
+| SCAR | [引擎扩展](coh2_native_gym/rl_gym_ext.scar)、[指挥官规则](coh2_native_gym/hook/commander_mod) | 战场观测、候选合法性、资源结算、动作执行与回读 |
+| Python | [训练入口](coh2_native_gym/hook/unified_1v1_v2/run.py)、[演示入口](coh2_native_gym/hook/unified_1v1_v2/realtime_demo.py) | 计划、进程隔离、鉴权、校验和测试。多模态离线拟合使用 PyTorch |
+
+V2 共有 102,377 个参数。启动时预读配置，帧内计算使用固定布局。无头版和全屏版直接编译同一份原生源码。修改接口尺寸或动作顺序时必须同步二进制接口并重跑测试。
+
+**只查看训练计划**可以用下列命令。它不创建对局。公开权重未携带 Adam 状态，示例明确重置优化器。R258 的下一轮是 R259。
 
 ```powershell
-python -B coh2_native_gym\hook\unified_1v1_v2\realtime_demo.py `
-  --faction soviet --opponent german --difficulty 3 `
-  --map across_the_rhine_2v2 `
-  --model coh2_native_gym\checkpoints_unified_1v1_v2\archive_20261221_r118\soviet\round_0052\soviet.bin `
-  --with-sound --save-replay
+python -B "$entry\run.py" --plan --seed 52 --only-faction german --resume-german weights\best\german_v2_r258_aligned.bin --reset-optimizer --german-soviet-games 16 --backbone-anchor-kl 0.04 --eval-west
 ```
 
-### Build Headless Simulation Lab (`coh2_sim_lab/`)
+实际训练需要通过本地鉴权并提供对应的 V1 锚点。参见[从计划到评测的完整流程](docs/ARCHITECTURE_AND_TRAINING.md)。AI 示范采集、模型训练和模型对战 AI 测试分别记录，术语见[项目约定](docs/TERMINOLOGY.md)。
 
-```powershell
-gcc -O3 -march=native -std=c11 -Wall -Wextra -o coh2_sim_lab\coh2_trainer.exe coh2_sim_lab\coh2_trainer.c -lm
-gcc -O3 -march=native -std=c11 -Wall -Wextra -shared -o coh2_sim_lab\coh2_live_infer.dll coh2_sim_lab\coh2_live_dll.c -lm
-pytest -q coh2_sim_lab\test_lab.py
-```
+## 未来规划 · 外部 LLM API Key 与世界书（Worldbook）
 
-## License
+目标是让玩家能在对局中连续提问、纠正意图和打断解说，也能听懂或读懂模型为何改令。当前 [MJA4](coh2_native_multimodal/README.md) 已支持中文 UTF-8 分块、持续输入、让话与流式文本输出，在演示中只读战局。以下是下一阶段的设计，当前版本没有外部 LLM 接口，也不需要 API Key。
 
-This project — including source code, documentation, audit reports, configurations, benchmarks, and companion model weights hosted on Hugging Face — is licensed under the **[MIT + NO CLAUDE License (MITNC-1.0)](LICENSE)** (`LicenseRef-MITNC-1.0`).
+1. **按需接入外部语言模型。** 玩家自备 API Key，通过环境变量或本机凭据管理器提供。计划兼容 OpenAI 风格的接口及本机 Ollama、vLLM 服务。独立异步任务只接收经用户允许的可见战况摘要。密钥、库存和原始回放不进入提示词或日志。超时、断网、限流时，作战模型继续本地推理。
+2. **编写可核验的世界书。** 每条记录写明阵营、地图、战术术语、触发条件、所需资源、冲突条件、失效时间和依据。例如玩家说“先保油，别追车”，系统只检索当前可见油点、可用反坦克手段和撤退条件。世界书与即时观测冲突时，以最新合法观测为准。
+3. **让对话和战斗并行。** 外部语言模型给出带生效时限的目标建议。作战模型保留逐帧决策权，SCAR 继续检查视野、归属、费用与冷却。新指令到达时取消过期请求、截断旧解说，并让新意图进入下一次决策。语言模型不直接下发引擎命令。
+4. **用可复查的对局验收。** 先做只读回放和影子评测，记录首字延迟、打断延迟、过期建议丢弃率、事实错误和帧耗时，再比较相同地图与对手上的胜率、dVP 和动作生效回读。把“玩家提出了什么、模型采纳了什么、引擎实际做了什么”分开呈现。
 
-In short: anyone other than Excluded Parties (Anthropic, PBC and its affiliates, personnel, crawlers, training/evaluation pipelines, and Claude-family systems acting for Anthropic) is granted standard MIT permissions; all rights are expressly reserved against Excluded Parties, including a contractual and machine-readable TDM opt-out.
+## 许可
+
+源码、配置、文档与发布权重适用 [MIT + NO CLAUDE（MITNC-1.0）](LICENSE)，包含排除条款和再分发条件。游戏及第三方资产归各自权利人所有。

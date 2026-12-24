@@ -3,12 +3,15 @@ import random
 from statistics import mean
 from u_roster import make, OLD, OPPONENTS, seed_for, HOSTS
 from policy import ACTIONS, require
+from promoter_coh2.settings import TRAINING
 
 
 def focus_plan(seed,round_id,host,german_soviet_games=None):
     require(host in HOSTS,'invalid training faction')
     main,*other=OPPONENTS[host]
-    n=(16 if german_soviet_games is None else german_soviet_games) if host=='german' else 14
+    n = TRAINING["focus_primary"][host]
+    if host == "german" and german_soviet_games is not None:
+        n = german_soviet_games
     require(8<=n<=18,'cover all maps and both German secondary opponents')
     # Deal whole shuffled map cycles to the primary matchup first. Rotate
     # the remaining map slots, then shuffle the dispatches across workers.
@@ -17,7 +20,7 @@ def focus_plan(seed,round_id,host,german_soviet_games=None):
     while len(maps)<n:
         maps.extend(rng.sample(OLD,len(OLD)))
     schedule=[(m,main) for m in maps[:n]]
-    for i in range(20-n):
+    for i in range(TRAINING["games_per_round"]-n):
         schedule.append((OLD[(round_id+i)%len(OLD)],other[i%len(other)]))
     rng.shuffle(schedule)
     games=[]
@@ -31,7 +34,7 @@ def train_plan(seed,round_id,german_soviet_games=None,only_faction=None):
     if only_faction:
         return focus_plan(seed,round_id,only_faction,german_soviet_games)
     if german_soviet_games is None:
-        german_soviet_games=7
+        german_soviet_games=TRAINING["dual_primary"]
     require(german_soviet_games in (7,8),'keep both secondary opponents in each German batch')
     games=[]
     for side,host in enumerate(HOSTS):
@@ -43,7 +46,7 @@ def train_plan(seed,round_id,german_soviet_games=None,only_faction=None):
         rng.shuffle(maps)
         j=(round_id*2+side)%8
         maps.extend((OLD[j],OLD[(j+1)%8]))
-        n=german_soviet_games if host=='german' else 7
+        n=german_soviet_games if host=='german' else TRAINING['dual_primary']
         enemies=[main]*n+[other[(i+round_id)%len(other)] for i in range(10-n)]
         rng.shuffle(enemies)
         for i,(m,o) in enumerate(zip(maps,enemies)):
@@ -110,7 +113,7 @@ def summary(rows):
                 **{k:sum(r[k] for r in rows) for k in ('t3','t4','medium','capture','cmd_fail')})
 
 
-def select(history,host,primary_weight=.7):
+def select(history,host,primary_weight=TRAINING["primary_weight"]):
     # Score the checkpoint that generated the rollouts, never its untested child.
     candidates={}
     for batch in history:

@@ -1,0 +1,243 @@
+{
+  "magic": "U1V2",
+  "backbone": 97961,
+  "head_width": 184,
+  "actions": [
+    {
+      "id": 1,
+      "key": "reverse",
+      "label": "倒车"
+    },
+    {
+      "id": 2,
+      "key": "evade",
+      "label": "规避压制"
+    },
+    {
+      "id": 3,
+      "key": "green",
+      "label": "绿盾"
+    },
+    {
+      "id": 4,
+      "key": "sandbag",
+      "label": "沙包"
+    },
+    {
+      "id": 5,
+      "key": "recrew",
+      "label": "捡架设"
+    },
+    {
+      "id": 6,
+      "key": "repair",
+      "label": "战地维修"
+    },
+    {
+      "id": 7,
+      "key": "merge",
+      "label": "补员（苏军合并）"
+    },
+    {
+      "id": 8,
+      "key": "guard",
+      "label": "近卫步兵",
+      "prior": 0.32,
+      "coefficients": {
+        "119": 1.48
+      }
+    },
+    {
+      "id": 9,
+      "key": "heavy_mortar",
+      "label": "一二〇毫米重迫击炮",
+      "prior": 0.26,
+      "coefficients": {
+        "119": 1.48
+      }
+    },
+    {
+      "id": 10,
+      "key": "mark",
+      "label": "标记载具",
+      "prior": 0.3,
+      "coefficients": {
+        "119": 1.2
+      }
+    },
+    {
+      "id": 11,
+      "key": "t3485",
+      "label": "八五型中型坦克",
+      "prior": 0.39,
+      "coefficients": {
+        "119": 0.84
+      }
+    },
+    {
+      "id": 12,
+      "key": "crew_repair",
+      "label": "车组维修",
+      "prior": 0.29,
+      "coefficients": {
+        "119": 1.2
+      }
+    },
+    {
+      "id": 13,
+      "key": "command_panzer",
+      "label": "四号指挥坦克",
+      "prior": 0.39,
+      "coefficients": {
+        "119": 0.84
+      }
+    },
+    {
+      "id": 14,
+      "key": "lefh",
+      "label": "一〇五毫米榴弹炮",
+      "prior": 0.41,
+      "coefficients": {
+        "119": 0.75,
+        "156": 0.3
+      }
+    },
+    {
+      "id": 15,
+      "key": "halftrack",
+      "label": "二五〇半履带车",
+      "prior": 0.22,
+      "coefficients": {
+        "119": 1.48
+      }
+    },
+    {
+      "id": 16,
+      "key": "optics",
+      "label": "双筒镜",
+      "prior": 0.3,
+      "coefficients": {
+        "119": 1.2
+      }
+    },
+    {
+      "id": 17,
+      "key": "emergency_repair",
+      "label": "紧急维修",
+      "prior": 0.29,
+      "coefficients": {
+        "119": 1.2
+      }
+    },
+    {
+      "id": 18,
+      "key": "tm35",
+      "label": "苏军地雷",
+      "prior": 0.26,
+      "coefficients": {
+        "119": 1.48
+      }
+    },
+    {
+      "id": 19,
+      "key": "demo",
+      "label": "炸药包",
+      "prior": 0.24,
+      "coefficients": {
+        "119": 1.48
+      }
+    },
+    {
+      "id": 20,
+      "key": "teller",
+      "label": "反坦克地雷",
+      "prior": 0.26,
+      "coefficients": {
+        "119": 1.48
+      }
+    },
+    {
+      "id": 21,
+      "key": "s_mine",
+      "label": "反步兵雷场",
+      "prior": 0.24,
+      "coefficients": {
+        "119": 1.48
+      }
+    },
+    {
+      "id": 22,
+      "key": "barrage",
+      "label": "榴弹炮弹幕",
+      "prior": 0.4,
+      "coefficients": {
+        "119": 0.9,
+        "160": 0.5
+      }
+    },
+    {
+      "id": 23,
+      "key": "contact",
+      "label": "接敌改令",
+      "prior": 0.26,
+      "coefficients": {
+        "119": 0.55,
+        "160": 0.65,
+        "176": 0.55
+      }
+    },
+    {
+      "id": 24,
+      "key": "finish",
+      "label": "补刀与倒车",
+      "prior": 0.36,
+      "coefficients": {
+        "176": 0.8
+      }
+    }
+  ],
+  "calibration": {
+    "2": [
+      [
+        2.05,
+        1.05
+      ],
+      [
+        3.85,
+        1.05
+      ]
+    ],
+    "3": [
+      [
+        3.65,
+        0.35
+      ],
+      [
+        0.65,
+        0.35
+      ]
+    ],
+    "4": [
+      [
+        0.5,
+        0.0
+      ],
+      [
+        0.0,
+        0.0
+      ]
+    ]
+  },
+  "parents": {
+    "soviet": {
+      "version": "round_0048",
+      "generation": 1639,
+      "sha256": "6c15bdf12615b83ff408888178641736902d6beaf4c0a19321bf653e00bf4ff0"
+    },
+    "german": {
+      "version": "round_0046",
+      "generation": 1645,
+      "sha256": "3e40ff88b27cd78afa27c10309723e793d7f198b12e32c93f8db5f066847c96d"
+    }
+  }
+}

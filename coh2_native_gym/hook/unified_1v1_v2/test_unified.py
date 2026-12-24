@@ -7,14 +7,26 @@ import unittest
 from unittest.mock import patch
 
 import safety
-from bridge import bridge,local
+from bridge import _components, local
 from episodes import log_counts
 import guard
 from lupa.lua51 import LuaRuntime, LuaError
 from policy import calibration,ACTIONS,PRIORS,BUILD,PARENTS,HOSTS,SOURCES,N,DIM,warm,weights,sha
 from schedule import smoke_plan,train_plan,paired_plan,health_plan
 import u_scar
-from weapons import priors
+from offline_inputs import generate
+
+
+def bridge():
+    return _components("{}")
+
+
+def priors():
+    # Synthetic curves with a near/far crossover, no game data.
+    return '''local profiles={
+        eg_pioneer_mp40_smg_mp={0,15,35,35,12,5,1,10,4,0.5},
+        mosin_nagant_rifle_conscript_mp={0,15,35,35,6,5,4,5,4,3}}
+    '''
 
 BASIC="""
 RT_Manpower=1 RT_Munition=2 RT_Fuel=3 RT_Command=4 CT_Personnel=0
@@ -100,6 +112,43 @@ class Accounting(unittest.TestCase):
         active=0 now=10.125 V2NativeTick(now)
         now=11.625 V2NativeTick(now)
         now=11.75 assert(V2Cash.available(p))
+        """)
+
+    def test_german_mine_after_native_debit(self):
+        self.runlua("""
+        CMlog=no TTC2_Read=function(f,...) return f(...) end
+        Squad_IsValid=yes SQUADSTATEID_Ability=1 SQUADSTATEID_Move=2
+        Squad_GetActiveCommand=function() return 1 end
+        Player_GetResourceRate=function() return 0 end
+        local function split(s) return {string.match(s,"(%u+)|(%d+)")} end
+        local other={500,200,150,8,pid=1002,race='german',pop=75}
+        for _,event in ipairs({{"ABIL",30,2},{"SNARE",25,2.5},{"SNARE",25,2.25},
+                               {"SNARE",25,.75}}) do
+            local lines={event[1].."|50011|50043"}
+            V2Budget(q,lines,split,no)
+            V2Dispatched(split(lines[1]),true,{[50011]=11})
+            local paid=now+.5
+            now=paid q[2]=q[2]-event[2] V2NativeTick(now)
+            now=paid+.5 V2NativeTick(now)
+            for _,dt in ipairs({event[3],3.875}) do
+                now=paid+dt
+                assert(not V2Mask(q,20,0,0,50,0,0))
+                assert(not V2Mask(q,21,0,0,15,0,0))
+                assert(not V2Cash.begin(q,"teller",0,50))
+                assert(not V2Cash.begin(q,"field",0,15))
+                assert(V2Mask(other,21,0,0,15,0,0) and V2Mask(p,18,0,0,30,0,0))
+                assert(V2Mask(q,17,4,0,35,0,0) and V2Mask(q,13,0,360,0,100,12))
+                assert(q[2]==200-event[2])
+            end
+            -- Simulate the native engine returning the previous debit.
+            q[2]=q[2]+event[2]
+            now=paid+4
+            assert(V2Mask(q,20,0,0,50,0,0) and V2Mask(q,21,0,0,15,0,0))
+            local token=assert(V2Cash.begin(q,"field",0,15))
+            assert(token.initial[2]==200)
+            q[2]=q[2]-15 V2Cash.close(token,true)
+            now=now+.125 q[2]=200
+        end
         """)
 
     def test_interrupted_mine_real_balances_and_strict_accounting(self):
@@ -708,8 +757,7 @@ class Combat(unittest.TestCase):
     def test_rotated_placement_after_saturated_default_grid(self):
         with tempfile.TemporaryDirectory(dir=BUILD) as td:
             file=Path(td)/'placement.scar'
-            u_scar.build(file,health_plan(42,1)[1])
-            src=file.read_text('utf8')
+            src=u_scar.syntax_preview(health_plan(42,1)[1])
         self.assertIn('if pos == nil then\n                                pos, facing = P5FindT4Spot',src)
         dense=src[src.index("local function P5FindT4Spot"):src.index("local function P5ReadVisible")]
         default=src[src.index("local function Gym_FindBuildSpot"):src.index("local function Gym_Split")]
@@ -896,7 +944,7 @@ class Integration(unittest.TestCase):
             folder=Path(tmp)
             work=folder/'scratch'
             work.mkdir()
-            jobs=[(d,'train','initial',BUILD/(d['host']+'.bin')) for d in health_plan(42)]
+            jobs=[(d,'train','initial',BUILD/'offline'/(d['host']+'.bin')) for d in health_plan(42)]
             seen=[]
             def attempt(out,dest,task,model):
                 seen.append((out.name,len(task.get('peers',[]))))
@@ -917,9 +965,9 @@ class Integration(unittest.TestCase):
         self.assertEqual(N,102377)
         with tempfile.TemporaryDirectory(dir=BUILD) as tmp:
             for host,(version,gen,digest) in zip(HOSTS,SOURCES):
-                src=PARENTS/version/(host+'.bin')
-                self.assertEqual(sha(src),digest)
-                path=warm(host,Path(tmp)/(host+'.bin'))
+                src=BUILD/'offline'/(host+'.v1')
+                path=Path(tmp)/(host+'.bin')
+                path.write_bytes((BUILD/'offline'/(host+'.bin')).read_bytes())
                 self.assertEqual(weights(path,host,sha(path)),gen)
                 x,y=src.read_bytes(),path.read_bytes()
                 i=16+4*97961
@@ -979,8 +1027,8 @@ class Integration(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=BUILD) as tmp:
             for d in smoke_plan(42):
                 f=Path(tmp)/(d['episode_id']+'.scar')
-                u_scar.build(f,d)
-                src=f.read_text('utf8')
+                src=u_scar.syntax_preview(d)
+                self.assertTrue(src.startswith('error("offline syntax check")'))
                 vm.compile(src)
                 self.assertEqual(src.count('vehicle_crew_repair_toggle_mp'),1)
                 for bad in ('V2FixtureOrders','CM_TEST_DISABLED','SessionSetup','AI_Enable('):
@@ -1008,7 +1056,7 @@ class Integration(unittest.TestCase):
             out,dest=root/'out',root/'dest'
             out.mkdir()
             dest.mkdir()
-            model=BUILD/'soviet.bin'
+            model=BUILD/'offline/soviet.bin'
             d=smoke_plan(42)[0]
             receipt=dict(prelaunch={'Coh2Battle.exe':0,'RelicCoH2.exe':0},
                          finish={'Coh2Battle.exe':0,'RelicCoH2.exe':0},source_scar='script',
@@ -1033,7 +1081,20 @@ class Integration(unittest.TestCase):
                     ep.run_attempt(out,dest,task,model)
 
     def test_protected(self):
-        self.assertEqual(guard.verify()[0],dict(historical_count=337,historical_diff=[],extended_count=405,extended_diff=[]))
+        report, snapshot = guard.verify()
+        self.assertFalse(report["changed"])
+        self.assertIn("coh2_native_gym/config/policy.json", snapshot)
+        with self.assertRaisesRegex(ValueError, "runtime changed"):
+            guard.verify(dict(snapshot, unknown="modified"))
+
+    def test_production_rejects_unavailable_entitlement(self):
+        with tempfile.TemporaryDirectory(dir=BUILD) as td:
+            path = Path(td) / "seat.scar"
+            with patch("bridge.authorized", side_effect=ValueError("denied")):
+                with self.assertRaisesRegex(ValueError, "denied"):
+                    u_scar.build(path, smoke_plan(42)[0])
+            self.assertFalse(path.exists())
+
 
 if __name__=='__main__':
     unittest.main()

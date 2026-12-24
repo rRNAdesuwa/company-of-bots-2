@@ -76,15 +76,16 @@ struct JointDecision {
         int k=j_family(r.mask);
         if(!j_allowed(k,g_faction) || !(k==8 || k==9 || k==11 || k==13 || k==14)) return {};
         r.x[156]=population; r.x[157]=freePop; r.x[158]=teams;
-        double z=j_logit(&g_actions,k,r.x,false);
+        double z=j_score(&g_actions,k,r.x);
         if(!std::isfinite(z)) return {};
-        return g_explore || j_greedy(k,z) ? "1" : "0";
+        // Preview is not a sampled decision and has no trajectory row.
+        return j_greedy(k,z) ? "1" : "0";
     }
     bool choose(Decision& r) {
         const int k=j_family(r.mask);
         if(!j_allowed(k,g_faction)) return false;
         r.x[156]=population; r.x[157]=freePop; r.x[158]=teams;
-        double score=j_logit(&g_actions,k,r.x,g_explore);
+        double score=j_score(&g_actions,k,r.x);
         if(!std::isfinite(score)) return false;
         // One policy RNG and one sample per conditional choice.
         double z=std::clamp(score,-20.,20.);

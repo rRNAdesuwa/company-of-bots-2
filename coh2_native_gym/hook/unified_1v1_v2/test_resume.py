@@ -7,6 +7,7 @@ from pathlib import Path
 import struct
 import tempfile
 import time
+import shutil
 import unittest
 from unittest.mock import patch
 
@@ -20,6 +21,11 @@ from schedule import train_plan
 
 class Continuation(unittest.TestCase):
     def setUp(self):
+        def warm_fixture(host, path):
+            return shutil.copyfile(BUILD/"offline"/(host+".bin"), path)
+        replacement = patch.object(run, "warm", warm_fixture)
+        replacement.start()
+        self.addCleanup(replacement.stop)
         temp=tempfile.TemporaryDirectory(dir=BUILD)
         self.addCleanup(temp.cleanup)
         self.root=Path(temp.name)
@@ -29,7 +35,7 @@ class Continuation(unittest.TestCase):
         for side,h in enumerate(HOSTS):
             p=self.root/h/'round_0014'/(h+'.bin')
             p.parent.mkdir(parents=True)
-            w=bytearray(warm(h,p).read_bytes())
+            w=bytearray(run.warm(h,p).read_bytes())
             gen=SOURCES[side][1]+14
             struct.pack_into('<i',w,8,gen)
             struct.pack_into('<f',w,16,.91)
@@ -79,7 +85,7 @@ class Continuation(unittest.TestCase):
         for h,p in self.parents.items():
             f=run.policy(self.run,'resume',h)
             a=run.policy(self.run,'initial',h)
-            self.assertEqual(sha(a),sha(BUILD/(h+'.bin')))
+            self.assertEqual(sha(a),sha(BUILD/'offline'/(h+'.bin')))
             self.assertNotEqual(sha(a),sha(p))
             self.assertFalse(f.samefile(p))
             self.assertEqual(sha(f),sha(p))
@@ -101,6 +107,29 @@ class Continuation(unittest.TestCase):
         save(self.root/'MANIFEST.json',dict(entries=entries,completed_rounds=49))
         with self.assertRaisesRegex(ValueError,'archive digest'):
             describe(self.parents['soviet'],'soviet',False)
+
+    def test_single_faction_archive_resume(self):
+        entries=[]
+        p=self.parents['german']
+        for label in (p.parent.name,'round_0254'):
+            folder=p.parent.parent/label
+            folder.mkdir(exist_ok=True)
+            files={}
+            for src in p.parent.glob('german.*'):
+                f=folder/src.name
+                if f!=src:
+                    f.write_bytes(src.read_bytes())
+                files[f.name]=dict(path=str(f),bytes=f.stat().st_size,sha256=sha(f))
+            entries.append(dict(round=label,files=files))
+        manifest=self.root/'MANIFEST.json'
+        save(manifest,dict(archive=str(self.root),entries=entries))
+        spec=self.plan('--only-faction','german','--resume-german',p)['continuation']
+        self.assertEqual(spec['first_round'],255)
+        self.assertEqual(spec['parents']['german']['step'],42)
+        entries[1]['files']['german.bin']['sha256']='0'*64
+        save(manifest,dict(archive=str(self.root),entries=entries))
+        with self.assertRaisesRegex(ValueError,'archive digest'):
+            describe(p,'german',False)
 
     def test_bin_only_and_explicit_reset(self):
         for h,reset in zip(HOSTS,(True,False)):
@@ -137,30 +166,69 @@ class Continuation(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'changed Adam'):
             stage(self.run,spec)
 
-    def test_archive_native_header_and_metadata(self):
-        # Test against real files only if this installation has the HF3 archive.
-        from archive_eval import ARCHIVE,ROUNDS
-        if not ARCHIVE.is_dir():
-            self.skipTest('local archive absent')
-        for h,versions in ROUNDS.items():
-            for n in versions:
-                p=ARCHIVE/h/f'round_{n:04d}'/(h+'.bin')
-                data=describe(p,h,False)
-                self.assertEqual(data['through_round'],49)
-                self.assertEqual(data['optimizer'],'restored')
-                self.assertEqual(data['gen'],load(p.with_suffix('.json'))['gen'])
+    def test_published_schedule(self):
+        p = self.parents["german"]
+        meta = load(p.with_suffix(".json"))
+        save(p.with_suffix(".json"), dict(meta, through_round=258))
+        self.assertEqual(describe(p, "german", True)["through_round"], 258)
+        save(p.with_suffix(".json"), dict(meta, through_round=-1))
+        with self.assertRaisesRegex(ValueError, "schedule progress"):
+            describe(p, "german", True)
 
-    def test_native_adam_step_from_real_archive_offline(self):
-        # Two one-frame synthetic trajectories exercise the actual native
-        # reader, optimizer and generation writer. No game scores are implied.
-        from archive_eval import ARCHIVE,ROUNDS
+    def test_native_greedy_backtrack(self):
+        # A real Adam step with tiny KL reverses both greedy decisions.
+        # The reference must protect either mode, with no action-specific rule.
+        from math import exp, log
+        from episodes import ROW, SUFFIX
+        from policy import ACTIONS, DIM
         from u_reader import HEADER
-        if not ARCHIVE.is_dir():
-            self.skipTest('local archive absent')
         run.initialize(self.run/'initial')
-        for h,versions in ROUNDS.items():
-            for n in versions:
-                source=ARCHIVE/h/f'round_{n:04d}'/(h+'.bin')
+        h='german'
+        parent=self.parents[h]
+        gen=SOURCES[1][1]+14
+        for k,z in ((1,.0005),(21,-.0005)):
+            raw=bytearray(16+4*N)
+            struct.pack_into('<4s3i',raw,0,b'U1V2',1,gen,N)
+            struct.pack_into('<f',raw,16+4*(97961+(k-1)*DIM+159),z)
+            parent.write_bytes(raw)
+            parent.with_suffix('.opt').write_bytes(struct.pack('<4i',ADAM,1,gen,0)+bytes(8*N))
+            save(parent.with_suffix('.json'),dict(sha=sha(parent),gen=gen,opt=sha(parent.with_suffix('.opt'))))
+            for guarded in (False,True):
+                folder=self.run/f'{k}_{guarded}'
+                folder.mkdir()
+                rows=[]
+                for sign in (1,-1):
+                    key=str(sign)
+                    f=folder/(key+'.traj')
+                    reward=sign*3.9
+                    head=HEADER.pack(0x32544a55,1,3,sign,500*(sign>0),500*(sign<0),4.,
+                        1,*([0]*12),0.,0.,0.,0,0,1,gen,.65,.5,.6,.35,reward)
+                    macro=bytearray(660)
+                    struct.pack_into('<ffi',macro,116*4,1.5,3.,1)
+                    struct.pack_into('<f',macro,656,reward)
+                    x=[0.]*DIM
+                    x[159]=1
+                    choice=sign*z<0
+                    lp=-log(1+exp(-z if choice else z))
+                    row=ROW.pack(1,7,1|(1<<k),k if choice else 0,2 if choice else 0,0,0,0,
+                                 3.,lp,*([0.]*7),*x)
+                    f.write_bytes(head+macro+SUFFIX.pack(0x32544a55,1,1,1)+row)
+                    rows.append(dict(host=h,key=key,digest=key,role='train',explore=True,
+                                     sha=sha(parent),traj_sha=sha(f)))
+                rep=run.optimize(parent,run.policy(self.run,'initial',h),folder,rows,folder,quick=True,
+                                 reference=parent if guarded else None)
+                m=rep['tactics'][ACTIONS[k-1]]
+                self.assertLess(m['step'],.00001)
+                self.assertEqual(rep['epochs'],1)
+                self.assertEqual(rep['greedy_backtracks']>0,guarded)
+                self.assertEqual(m['greedy_before'],2*(z>0))
+                self.assertEqual(m['greedy_after'],2*((z>0)==guarded))
+
+    def test_native_adam_step_offline(self):
+        from u_reader import HEADER
+        run.initialize(self.run/'initial')
+        for h, source in self.parents.items():
+            for n, limit in enumerate((.01, .04)):
                 spec=self.plan('--resume-'+h,source)['continuation']
                 parent=spec['parents'][h]
                 root=self.run/(h+str(n))
@@ -183,7 +251,8 @@ class Continuation(unittest.TestCase):
                     rows.append(dict(host=h,key=key,digest=key,role='train',explore=True,
                                      sha=parent['sha'],traj_sha=sha(f)))
                 result=run.optimize(run.policy(root,'resume',h),run.policy(self.run,'initial',h),
-                                    dest,rows,root,quick=True)
+                                    dest,rows,root,quick=True,backbone_anchor_kl=limit)
+                self.assertEqual(result["backbone_anchor_kl"], limit)
                 self.assertEqual(result['parent'],sha(source))
                 self.assertEqual(result['gen'],parent['gen']+1)
                 opt=run.policy(root,'child',h).with_suffix('.opt')
@@ -195,7 +264,7 @@ class Dispatch(unittest.TestCase):
     def test_only_unissued_german_snare_releases_prediction(self):
         from scar import library
         from lupa.lua51 import LuaRuntime
-        src=library()
+        src=library("local profiles={}\n")
         start=src.index('V2Budget(V.player,lines,split,function(id,op)')
         stop=src.index('end)',start)+4
         lua=LuaRuntime()

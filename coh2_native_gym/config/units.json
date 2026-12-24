@@ -1,0 +1,1878 @@
+{
+  "SBP": {
+    "assault_engineer_squad_5_man_mp": {
+      "kind": "engineer",
+      "role": 0,
+      "veh": 0,
+      "armor": null
+    },
+    "assault_engineer_squad_mp": {
+      "kind": "engineer",
+      "role": 0,
+      "veh": 0,
+      "armor": null
+    },
+    "captain_squad_mp": {
+      "kind": "infantry",
+      "role": 1,
+      "veh": 0,
+      "armor": null
+    },
+    "lieutenant_squad_mp": {
+      "kind": "infantry",
+      "role": 1,
+      "veh": 0,
+      "armor": null
+    },
+    "major_squad_mp": {
+      "kind": "infantry",
+      "role": 1,
+      "veh": 0,
+      "armor": null
+    },
+    "paratrooper_combat_group_squad_mp": {
+      "kind": "infantry",
+      "role": 1,
+      "veh": 0,
+      "armor": null
+    },
+    "paratrooper_squad_mp": {
+      "kind": "infantry",
+      "role": 1,
+      "veh": 0,
+      "armor": null
+    },
+    "paratrooper_squad_support_mp": {
+      "kind": "infantry",
+      "role": 1,
+      "veh": 0,
+      "armor": null
+    },
+    "pathfinder_squad_mp": {
+      "kind": "infantry",
+      "role": 1,
+      "veh": 0,
+      "armor": null
+    },
+    "pathfinder_squad_recon_mp": {
+      "kind": "infantry",
+      "role": 1,
+      "veh": 0,
+      "armor": null
+    },
+    "ranger_squad_commander_mp": {
+      "kind": "infantry",
+      "role": 1,
+      "veh": 0,
+      "armor": null
+    },
+    "ranger_squad_mp": {
+      "kind": "infantry",
+      "role": 1,
+      "veh": 0,
+      "armor": null
+    },
+    "rear_echelon_squad_mp": {
+      "kind": "engineer",
+      "role": 0,
+      "veh": 0,
+      "armor": null
+    },
+    "riflemen_cavalry_squad_mp": {
+      "kind": "infantry",
+      "role": 1,
+      "veh": 0,
+      "armor": null
+    },
+    "riflemen_squad_mp": {
+      "kind": "infantry",
+      "role": 1,
+      "veh": 0,
+      "armor": null
+    },
+    "riflemen_squad_veteran_mp": {
+      "kind": "infantry",
+      "role": 1,
+      "veh": 0,
+      "armor": null
+    },
+    "usf_medic_squad_mp": {
+      "kind": "support",
+      "role": -1,
+      "veh": 0,
+      "armor": null
+    },
+    "m20_assault_engy_antitank_squad_mp": {
+      "kind": "engineer",
+      "role": 0,
+      "veh": 0,
+      "armor": null
+    },
+    "vehicle_crew_bazooka_squad_mp": {
+      "kind": "infantry",
+      "role": 1,
+      "veh": 0,
+      "armor": null
+    },
+    "vehicle_crew_squad_mp": {
+      "kind": "infantry",
+      "role": 1,
+      "veh": 0,
+      "armor": null
+    },
+    "m1919a4_hmg_squad_mp": {
+      "kind": "hmg",
+      "role": 2,
+      "veh": 0,
+      "armor": null
+    },
+    "m1_57mm_at_gun_squad_mp": {
+      "kind": "at",
+      "role": 4,
+      "veh": 0,
+      "armor": null
+    },
+    "m1_75mm_pack_howitzer_squad_mp": {
+      "kind": "indirect",
+      "role": 3,
+      "veh": 0,
+      "armor": null
+    },
+    "m1_81mm_mortar_squad_mp": {
+      "kind": "indirect",
+      "role": 3,
+      "veh": 0,
+      "armor": null
+    },
+    "m2_60mm_mortar_core_squad_mp": {
+      "kind": "indirect",
+      "role": 3,
+      "veh": 0,
+      "armor": null
+    },
+    "m2_60mm_mortar_squad_mp": {
+      "kind": "indirect",
+      "role": 3,
+      "veh": 0,
+      "armor": null
+    },
+    "m2hb_50cal_hmg_squad_mp": {
+      "kind": "hmg",
+      "role": 2,
+      "veh": 0,
+      "armor": null
+    },
+    "dodge_wc51_50cal_squad_mp": {
+      "kind": "light",
+      "role": 5,
+      "veh": 1,
+      "armor": 3.9000000953674316
+    },
+    "dodge_wc51_ambulance_squad_mp": {
+      "kind": "support",
+      "role": -1,
+      "veh": 1,
+      "armor": 4.0
+    },
+    "dodge_wc51_pathfinder_squad_mp": {
+      "kind": "light",
+      "role": 5,
+      "veh": 1,
+      "armor": 8.399999618530273
+    },
+    "dodge_wc51_squad_mp": {
+      "kind": "light",
+      "role": 5,
+      "veh": 1,
+      "armor": 8.399999618530273
+    },
+    "m10_tank_destroyer_squad_mp": {
+      "kind": "td",
+      "role": 7,
+      "veh": 1,
+      "armor": 120.0
+    },
+    "m20_utility_car_squad_mp": {
+      "kind": "light",
+      "role": 5,
+      "veh": 1,
+      "armor": 11.0
+    },
+    "m26_pershing_mp": {
+      "kind": "heavy",
+      "role": 8,
+      "veh": 1,
+      "armor": 290.0
+    },
+    "m36_tank_destroyer_squad_mp": {
+      "kind": "td",
+      "role": 7,
+      "veh": 1,
+      "armor": 110.0
+    },
+    "m15a1_aa_halftrack_squad_mp": {
+      "kind": "light",
+      "role": 5,
+      "veh": 1,
+      "armor": 15.0
+    },
+    "m21_mortar_halftrack_squad_mp": {
+      "kind": "indirect",
+      "role": 3,
+      "veh": 1,
+      "armor": 8.399999618530273
+    },
+    "m3_halftrack_assault_mp": {
+      "kind": "light",
+      "role": 5,
+      "veh": 1,
+      "armor": 11.0
+    },
+    "m3_halftrack_squad_assault_mp": {
+      "kind": "light",
+      "role": 5,
+      "veh": 1,
+      "armor": 11.0
+    },
+    "m3_halftrack_squad_mp": {
+      "kind": "light",
+      "role": 5,
+      "veh": 1,
+      "armor": 8.399999618530273
+    },
+    "m4a3_76mm_sherman_bulldozer_squad_mp": {
+      "kind": "medium",
+      "role": 6,
+      "veh": 1,
+      "armor": 215.0
+    },
+    "m4a3_76mm_sherman_squad_commander_mp": {
+      "kind": "medium",
+      "role": 6,
+      "veh": 1,
+      "armor": 160.0
+    },
+    "m4a3_76mm_sherman_squad_mp": {
+      "kind": "medium",
+      "role": 6,
+      "veh": 1,
+      "armor": 160.0
+    },
+    "m4a3_sherman_squad_mp": {
+      "kind": "medium",
+      "role": 6,
+      "veh": 1,
+      "armor": 160.0
+    },
+    "m4a3e8_sherman_easy_8_squad_mp": {
+      "kind": "medium",
+      "role": 6,
+      "veh": 1,
+      "armor": 215.0
+    },
+    "aef_halftrack_squad_mp": {
+      "kind": "light",
+      "role": 5,
+      "veh": 1,
+      "armor": 28.5
+    },
+    "m5a1_stuart_squad_mp": {
+      "kind": "light",
+      "role": 5,
+      "veh": 1,
+      "armor": 80.0
+    },
+    "m7b1_priest_squad_mp": {
+      "kind": "indirect",
+      "role": 3,
+      "veh": 1,
+      "armor": 60.0
+    },
+    "m8_greyhound_squad_mp": {
+      "kind": "light",
+      "role": 5,
+      "veh": 1,
+      "armor": 43.0
+    },
+    "m8a1_hmc_squad_mp": {
+      "kind": "indirect",
+      "role": 3,
+      "veh": 1,
+      "armor": 70.0
+    },
+    "paratroopers_plane_atgun": {
+      "kind": "air",
+      "role": -1,
+      "veh": 0,
+      "armor": null
+    },
+    "paratroopers_plane_hmg": {
+      "kind": "air",
+      "role": -1,
+      "veh": 0,
+      "armor": null
+    },
+    "paratroopers_plane_mines_matt_test_mp": {
+      "kind": "air",
+      "role": -1,
+      "veh": 0,
+      "armor": null
+    },
+    "paratroopers_plane_paras": {
+      "kind": "air",
+      "role": -1,
+      "veh": 0,
+      "armor": null
+    },
+    "p47_rockets": {
+      "kind": "air",
+      "role": -1,
+      "veh": 0,
+      "armor": null
+    },
+    "p_47_mark_mp": {
+      "kind": "air",
+      "role": -1,
+      "veh": 0,
+      "armor": null
+    },
+    "t34_calliope_squad_mp": {
+      "kind": "rocket",
+      "role": 9,
+      "veh": 1,
+      "armor": 110.0
+    },
+    "brit_forward_hq_mp": {
+      "kind": "support",
+      "role": -1,
+      "veh": 0,
+      "armor": null
+    },
+    "brit_forward_hq_commander_mp": {
+      "kind": "support",
+      "role": -1,
+      "veh": 0,
+      "armor": null
+    },
+    "brit_medic_squad_mp": {
+      "kind": "support",
+      "role": -1,
+      "veh": 0,
+      "armor": null
+    },
+    "air_support_officer_squad_mp": {
+      "kind": "infantry",
+      "role": 1,
+      "veh": 0,
+      "armor": null
+    },
+    "forward_observation_squad_mp": {
+      "kind": "support",
+      "role": -1,
+      "veh": 0,
+      "armor": null
+    },
+    "commando_squad_mp": {
+      "kind": "infantry",
+      "role": 1,
+      "veh": 0,
+      "armor": null
+    },
+    "commando_squad_piat_mp": {
+      "kind": "infantry",
+      "role": 1,
+      "veh": 0,
+      "armor": null
+    },
+    "infiltration_commando_squad_mp": {
+      "kind": "infantry",
+      "role": 1,
+      "veh": 0,
+      "armor": null
+    },
+    "sapper_squad_demolition_mp": {
+      "kind": "engineer",
+      "role": 0,
+      "veh": 0,
+      "armor": null
+    },
+    "sapper_squad_mp": {
+      "kind": "engineer",
+      "role": 0,
+      "veh": 0,
+      "armor": null
+    },
+    "sapper_squad_recovery_mp": {
+      "kind": "engineer",
+      "role": 0,
+      "veh": 0,
+      "armor": null
+    },
+    "sniper_british_squad_mp": {
+      "kind": "infantry",
+      "role": 1,
+      "veh": 0,
+      "armor": null
+    },
+    "tommy_squad_assault_mp": {
+      "kind": "infantry",
+      "role": 1,
+      "veh": 0,
+      "armor": null
+    },
+    "tommy_squad_flame_mp": {
+      "kind": "infantry",
+      "role": 1,
+      "veh": 0,
+      "armor": null
+    },
+    "tommy_squad_mp": {
+      "kind": "infantry",
+      "role": 1,
+      "veh": 0,
+      "armor": null
+    },
+    "tommy_squad_raid_mp": {
+      "kind": "infantry",
+      "role": 1,
+      "veh": 0,
+      "armor": null
+    },
+    "tommy_squad_recon_mp": {
+      "kind": "infantry",
+      "role": 1,
+      "veh": 0,
+      "armor": null
+    },
+    "tommy_squad_tank_hunter_mp": {
+      "kind": "infantry",
+      "role": 1,
+      "veh": 0,
+      "armor": null
+    },
+    "avre_vehicle_crew_squad_mp": {
+      "kind": "infantry",
+      "role": 1,
+      "veh": 0,
+      "armor": null
+    },
+    "vehicle_crew_standard_squad_mp": {
+      "kind": "infantry",
+      "role": 1,
+      "veh": 0,
+      "armor": null
+    },
+    "brit_17_pounder_at_gun_squad_commander_mp": {
+      "kind": "fixed_at",
+      "role": 4,
+      "veh": 0,
+      "armor": null
+    },
+    "brit_17_pounder_at_gun_squad_mp": {
+      "kind": "fixed_at",
+      "role": 4,
+      "veh": 0,
+      "armor": null
+    },
+    "brit_6_pounder_at_gun_squad_commando_mp": {
+      "kind": "at",
+      "role": 4,
+      "veh": 0,
+      "armor": null
+    },
+    "brit_6_pounder_at_gun_squad_mp": {
+      "kind": "at",
+      "role": 4,
+      "veh": 0,
+      "armor": null
+    },
+    "brit_bofors_40mm_autocannon_squad_commander_mp": {
+      "kind": "fixed_aa",
+      "role": 2,
+      "veh": 0,
+      "armor": null
+    },
+    "brit_bofors_40mm_autocannon_squad_mp": {
+      "kind": "fixed_aa",
+      "role": 2,
+      "veh": 0,
+      "armor": null
+    },
+    "british_machine_gun_squad_commando_mp": {
+      "kind": "hmg",
+      "role": 2,
+      "veh": 0,
+      "armor": null
+    },
+    "british_machine_gun_squad_mp": {
+      "kind": "hmg",
+      "role": 2,
+      "veh": 0,
+      "armor": null
+    },
+    "forward_hq_mp": {
+      "kind": "fixed_indirect",
+      "role": 3,
+      "veh": 0,
+      "armor": null
+    },
+    "brit_25_pounder_howitzer_squad_mp": {
+      "kind": "fixed_indirect",
+      "role": 3,
+      "veh": 0,
+      "armor": null
+    },
+    "brit_25_pounder_howitzer_squad_temp_mp": {
+      "kind": "fixed_indirect",
+      "role": 3,
+      "veh": 0,
+      "armor": null
+    },
+    "brit_land_mattress_launcher_squad_mp": {
+      "kind": "rocket",
+      "role": 9,
+      "veh": 0,
+      "armor": null
+    },
+    "m1_81mm_mortar_british_squad_commando_mp": {
+      "kind": "indirect",
+      "role": 3,
+      "veh": 0,
+      "armor": null
+    },
+    "m1_81mm_mortar_british_squad_mp": {
+      "kind": "indirect",
+      "role": 3,
+      "veh": 0,
+      "armor": null
+    },
+    "brit_3_inch_mortar_team_commander_mp": {
+      "kind": "fixed_indirect",
+      "role": 3,
+      "veh": 0,
+      "armor": null
+    },
+    "brit_3_inch_mortar_team_mp": {
+      "kind": "fixed_indirect",
+      "role": 3,
+      "veh": 0,
+      "armor": null
+    },
+    "aec_armoured_car_squad_mp": {
+      "kind": "light",
+      "role": 5,
+      "veh": 1,
+      "armor": 55.0
+    },
+    "centaur_aa_mk2_squad_mp": {
+      "kind": "medium",
+      "role": 6,
+      "veh": 1,
+      "armor": 160.0
+    },
+    "churchill_avre_squad_mp": {
+      "kind": "heavy",
+      "role": 8,
+      "veh": 1,
+      "armor": 270.0
+    },
+    "churchill_crocodile_mp": {
+      "kind": "heavy",
+      "role": 8,
+      "veh": 1,
+      "armor": 290.0
+    },
+    "churchill_default_squad_mp": {
+      "kind": "heavy",
+      "role": 8,
+      "veh": 1,
+      "armor": 240.0
+    },
+    "comet_tank_squad_mp": {
+      "kind": "heavy",
+      "role": 8,
+      "veh": 1,
+      "armor": 290.0
+    },
+    "cromwell_mk4_75mm_squad_mp": {
+      "kind": "medium",
+      "role": 6,
+      "veh": 1,
+      "armor": 160.0
+    },
+    "glider_commandos_only_mp": {
+      "kind": "support",
+      "role": -1,
+      "veh": 0,
+      "armor": null
+    },
+    "glider_headquarters_mp": {
+      "kind": "support",
+      "role": -1,
+      "veh": 0,
+      "armor": null
+    },
+    "hawker_typhoon_air_superiority_mp": {
+      "kind": "air",
+      "role": -1,
+      "veh": 0,
+      "armor": null
+    },
+    "recon_hawker_typhoon_assault_mp": {
+      "kind": "air",
+      "role": -1,
+      "veh": 0,
+      "armor": null
+    },
+    "recon_hawker_typhoon_mp": {
+      "kind": "air",
+      "role": -1,
+      "veh": 0,
+      "armor": null
+    },
+    "rocket_hawker_typhoon_mp": {
+      "kind": "air",
+      "role": -1,
+      "veh": 0,
+      "armor": null
+    },
+    "strafe_hawker_typhoon_command_hq_mp": {
+      "kind": "air",
+      "role": -1,
+      "veh": 0,
+      "armor": null
+    },
+    "strafe_hawker_typhoon_mp": {
+      "kind": "air",
+      "role": -1,
+      "veh": 0,
+      "armor": null
+    },
+    "m10_tank_destroyer_squad_british_mp": {
+      "kind": "td",
+      "role": 7,
+      "veh": 1,
+      "armor": 120.0
+    },
+    "m3_halftrack_squad__resupply_mp": {
+      "kind": "light",
+      "role": 5,
+      "veh": 1,
+      "armor": 11.0
+    },
+    "m5_halftrack_squad_brits_mp": {
+      "kind": "light",
+      "role": 5,
+      "veh": 1,
+      "armor": 28.5
+    },
+    "paratroopers_plane_atgun_british_matt_test_mp": {
+      "kind": "air",
+      "role": -1,
+      "veh": 0,
+      "armor": null
+    },
+    "paratroopers_plane_vickers_british_matt_test_mp": {
+      "kind": "air",
+      "role": -1,
+      "veh": 0,
+      "armor": null
+    },
+    "sexton_spg_squad_mp": {
+      "kind": "indirect",
+      "role": 3,
+      "veh": 1,
+      "armor": 60.0
+    },
+    "sherman_firefly_squad_mp": {
+      "kind": "td",
+      "role": 7,
+      "veh": 1,
+      "armor": 160.0
+    },
+    "universal_carrier_squad_mp": {
+      "kind": "light",
+      "role": 5,
+      "veh": 1,
+      "armor": 5.800000190734863
+    },
+    "valentine_observation_mp": {
+      "kind": "light",
+      "role": 5,
+      "veh": 1,
+      "armor": 120.0
+    },
+    "brit_bren_lmg_weapon_rack_ui_fake_mp": {
+      "kind": "support",
+      "role": -1,
+      "veh": 0,
+      "armor": null
+    },
+    "brit_piat_launcher_weapon_rack_ui_fake_mp": {
+      "kind": "support",
+      "role": -1,
+      "veh": 0,
+      "armor": null
+    },
+    "assault_grenadier_squad_mp": {
+      "kind": "infantry",
+      "role": 1,
+      "veh": 0,
+      "armor": null
+    },
+    "grenadier_squad_mg42lmg_mp": {
+      "kind": "infantry",
+      "role": 1,
+      "veh": 0,
+      "armor": null
+    },
+    "grenadier_squad_mp": {
+      "kind": "infantry",
+      "role": 1,
+      "veh": 0,
+      "armor": null
+    },
+    "mg42_heavy_machine_gun_squad_mp": {
+      "kind": "hmg",
+      "role": 2,
+      "veh": 0,
+      "armor": null
+    },
+    "mortar_team_81mm_mp": {
+      "kind": "indirect",
+      "role": 3,
+      "veh": 0,
+      "armor": null
+    },
+    "assault_officer_squad_luftwaffe_variant_mp": {
+      "kind": "infantry",
+      "role": 1,
+      "veh": 0,
+      "armor": null
+    },
+    "assault_officer_squad_mp": {
+      "kind": "infantry",
+      "role": 1,
+      "veh": 0,
+      "armor": null
+    },
+    "jaeger_officer_squad_mp": {
+      "kind": "infantry",
+      "role": 1,
+      "veh": 0,
+      "armor": null
+    },
+    "officer_squad_mp": {
+      "kind": "infantry",
+      "role": 1,
+      "veh": 0,
+      "armor": null
+    },
+    "ostruppen_squad_mp": {
+      "kind": "infantry",
+      "role": 1,
+      "veh": 0,
+      "armor": null
+    },
+    "ostruppen_squad_reserves_mp": {
+      "kind": "infantry",
+      "role": 1,
+      "veh": 0,
+      "armor": null
+    },
+    "panzer_grenadier_squad_mp": {
+      "kind": "infantry",
+      "role": 1,
+      "veh": 0,
+      "armor": null
+    },
+    "urban_assault_panzer_grenadier_squad_mp": {
+      "kind": "infantry",
+      "role": 1,
+      "veh": 0,
+      "armor": null
+    },
+    "hack_invisi_pioneer_squad_mp": {
+      "kind": "support",
+      "role": -1,
+      "veh": 0,
+      "armor": null
+    },
+    "pioneer_squad_mp": {
+      "kind": "engineer",
+      "role": 0,
+      "veh": 0,
+      "armor": null
+    },
+    "sniper_squad_mp": {
+      "kind": "infantry",
+      "role": 1,
+      "veh": 0,
+      "armor": null
+    },
+    "stormtrooper_squad_mp": {
+      "kind": "infantry",
+      "role": 1,
+      "veh": 0,
+      "armor": null
+    },
+    "pak40_75mm_at_gun_squad_mp": {
+      "kind": "at",
+      "role": 4,
+      "veh": 0,
+      "armor": null
+    },
+    "pak43_88mm_at_gun_squad_mp": {
+      "kind": "fixed_at",
+      "role": 4,
+      "veh": 0,
+      "armor": null
+    },
+    "brummbar_squad_mp": {
+      "kind": "medium",
+      "role": 6,
+      "veh": 1,
+      "armor": 260.0
+    },
+    "elefant_tank_destroyer_squad_mp": {
+      "kind": "td",
+      "role": 7,
+      "veh": 1,
+      "armor": 400.0
+    },
+    "infantry_250_halftrack_mp": {
+      "kind": "light",
+      "role": 5,
+      "veh": 1,
+      "armor": 11.0
+    },
+    "mechanized_250_halftrack_grenadiers_mp": {
+      "kind": "light",
+      "role": 5,
+      "veh": 1,
+      "armor": 11.0
+    },
+    "mechanized_250_halftrack_mp": {
+      "kind": "light",
+      "role": 5,
+      "veh": 1,
+      "armor": 11.0
+    },
+    "mortar_250_halftrack_squad_mp": {
+      "kind": "indirect",
+      "role": 3,
+      "veh": 1,
+      "armor": 11.0
+    },
+    "sdkfz_251_halftrack_squad_mp": {
+      "kind": "light",
+      "role": 5,
+      "veh": 1,
+      "armor": 9.0
+    },
+    "howitzer_105mm_le_fh18_artillery_mp": {
+      "kind": "fixed_indirect",
+      "role": 3,
+      "veh": 0,
+      "armor": null
+    },
+    "ostwind_squad_mp": {
+      "kind": "medium",
+      "role": 6,
+      "veh": 1,
+      "armor": 110.0
+    },
+    "panther_squad_mp": {
+      "kind": "medium",
+      "role": 6,
+      "veh": 1,
+      "armor": 260.0
+    },
+    "panzer_iv_ausf_j_ostheer_mp": {
+      "kind": "medium",
+      "role": 6,
+      "veh": 1,
+      "armor": 234.0
+    },
+    "panzer_iv_command_squad_mp": {
+      "kind": "medium",
+      "role": 6,
+      "veh": 1,
+      "armor": 180.0
+    },
+    "panzer_iv_squad_mp": {
+      "kind": "medium",
+      "role": 6,
+      "veh": 1,
+      "armor": 180.0
+    },
+    "panzer_iv_stubby_squad_mp": {
+      "kind": "medium",
+      "role": 6,
+      "veh": 1,
+      "armor": 180.0
+    },
+    "panzerwerfer_squad_mp": {
+      "kind": "rocket",
+      "role": 9,
+      "veh": 1,
+      "armor": 20.0
+    },
+    "puma_east_german_mp": {
+      "kind": "light",
+      "role": 5,
+      "veh": 1,
+      "armor": 25.0
+    },
+    "scoutcar_sdkfz222_mp": {
+      "kind": "light",
+      "role": 5,
+      "veh": 1,
+      "armor": 9.0
+    },
+    "stug_iii_e_commander_squad_mp": {
+      "kind": "td",
+      "role": 7,
+      "veh": 1,
+      "armor": 140.0
+    },
+    "stug_iii_e_squad_mp": {
+      "kind": "td",
+      "role": 7,
+      "veh": 1,
+      "armor": 140.0
+    },
+    "stug_iii_squad_mp": {
+      "kind": "td",
+      "role": 7,
+      "veh": 1,
+      "armor": 140.0
+    },
+    "cargo_plane": {
+      "kind": "air",
+      "role": -1,
+      "veh": 0,
+      "armor": null
+    },
+    "cargo_plane_supply_drop": {
+      "kind": "air",
+      "role": -1,
+      "veh": 0,
+      "armor": null
+    },
+    "stuka_air_cap_squad_mp": {
+      "kind": "air",
+      "role": -1,
+      "veh": 0,
+      "armor": null
+    },
+    "stuka_ground_anti_tank_squad_mp": {
+      "kind": "air",
+      "role": -1,
+      "veh": 0,
+      "armor": null
+    },
+    "stuka_ground_attack_squad_mp": {
+      "kind": "air",
+      "role": -1,
+      "veh": 0,
+      "armor": null
+    },
+    "stuka_ground_attack_squad_officer_mp": {
+      "kind": "air",
+      "role": -1,
+      "veh": 0,
+      "armor": null
+    },
+    "stuka_ground_attack_squad_sector_assault_mp": {
+      "kind": "air",
+      "role": -1,
+      "veh": 0,
+      "armor": null
+    },
+    "stuka_ground_fragmentation_squad_mp": {
+      "kind": "air",
+      "role": -1,
+      "veh": 0,
+      "armor": null
+    },
+    "stuka_incendiary_bomb_squad": {
+      "kind": "air",
+      "role": -1,
+      "veh": 0,
+      "armor": null
+    },
+    "stuka_smoke_squad_mp": {
+      "kind": "air",
+      "role": -1,
+      "veh": 0,
+      "armor": null
+    },
+    "stuka_smoke_squad_officer_no_sight_mp": {
+      "kind": "air",
+      "role": -1,
+      "veh": 0,
+      "armor": null
+    },
+    "tactical_bomber_heinkel_mp": {
+      "kind": "air",
+      "role": -1,
+      "veh": 0,
+      "armor": null
+    },
+    "tiger_ace_squad_mp": {
+      "kind": "heavy",
+      "role": 8,
+      "veh": 1,
+      "armor": 300.0
+    },
+    "tiger_squad_mp": {
+      "kind": "heavy",
+      "role": 8,
+      "veh": 1,
+      "armor": 300.0
+    },
+    "combat_engineer_squad_mp": {
+      "kind": "engineer",
+      "role": 0,
+      "veh": 0,
+      "armor": null
+    },
+    "base_conscript_squad_mp": {
+      "kind": "infantry",
+      "role": 1,
+      "veh": 0,
+      "armor": null
+    },
+    "conscript_squad_mp": {
+      "kind": "infantry",
+      "role": 1,
+      "veh": 0,
+      "armor": null
+    },
+    "dshk_38_hmg_squad_mp": {
+      "kind": "hmg",
+      "role": 2,
+      "veh": 0,
+      "armor": null
+    },
+    "m1910_maxim_heavy_machine_gun_squad_mp": {
+      "kind": "hmg",
+      "role": 2,
+      "veh": 0,
+      "armor": null
+    },
+    "hm-120_38_mortar_squad_mp": {
+      "kind": "indirect",
+      "role": 3,
+      "veh": 0,
+      "armor": null
+    },
+    "pm-82_41_mortar_squad_mp": {
+      "kind": "indirect",
+      "role": 3,
+      "veh": 0,
+      "armor": null
+    },
+    "partisans_lmg_mp": {
+      "kind": "infantry",
+      "role": 1,
+      "veh": 0,
+      "armor": null
+    },
+    "partisans_panzerschreck_mp": {
+      "kind": "infantry",
+      "role": 1,
+      "veh": 0,
+      "armor": null
+    },
+    "partisans_ptrs_mp": {
+      "kind": "infantry",
+      "role": 1,
+      "veh": 0,
+      "armor": null
+    },
+    "partisans_rifle_mp": {
+      "kind": "infantry",
+      "role": 1,
+      "veh": 0,
+      "armor": null
+    },
+    "partisans_smg_mp": {
+      "kind": "infantry",
+      "role": 1,
+      "veh": 0,
+      "armor": null
+    },
+    "partisans_squad_mp": {
+      "kind": "infantry",
+      "role": 1,
+      "veh": 0,
+      "armor": null
+    },
+    "partisan_squad_granatewerfer_34_81mm_mortar_mp": {
+      "kind": "indirect",
+      "role": 3,
+      "veh": 0,
+      "armor": null
+    },
+    "partisan_squad_kar98k_rifle_mp": {
+      "kind": "infantry",
+      "role": 1,
+      "veh": 0,
+      "armor": null
+    },
+    "partisan_squad_maxim_hmg_mp": {
+      "kind": "hmg",
+      "role": 2,
+      "veh": 0,
+      "armor": null
+    },
+    "partisan_squad_mg42_hmg_mp": {
+      "kind": "hmg",
+      "role": 2,
+      "veh": 0,
+      "armor": null
+    },
+    "partisan_squad_nagant_rifle_mp": {
+      "kind": "infantry",
+      "role": 1,
+      "veh": 0,
+      "armor": null
+    },
+    "partisan_squad_pm-82_41_mortar_mp": {
+      "kind": "indirect",
+      "role": 3,
+      "veh": 0,
+      "armor": null
+    },
+    "tow_partisan_squad_kar98k_rifle_mp": {
+      "kind": "infantry",
+      "role": 1,
+      "veh": 0,
+      "armor": null
+    },
+    "tow_partisan_squad_maxim_hmg_mp": {
+      "kind": "hmg",
+      "role": 2,
+      "veh": 0,
+      "armor": null
+    },
+    "sniper_team_mp": {
+      "kind": "infantry",
+      "role": 1,
+      "veh": 0,
+      "armor": null
+    },
+    "commissar_commander_squad_mp": {
+      "kind": "infantry",
+      "role": 1,
+      "veh": 0,
+      "armor": null
+    },
+    "commissar_squad_mp": {
+      "kind": "infantry",
+      "role": 1,
+      "veh": 0,
+      "armor": null
+    },
+    "soviet_officer_squad_mp": {
+      "kind": "infantry",
+      "role": 1,
+      "veh": 0,
+      "armor": null
+    },
+    "guards_airbourne_mp": {
+      "kind": "infantry",
+      "role": 1,
+      "veh": 0,
+      "armor": null
+    },
+    "guards_troops_assault_mp": {
+      "kind": "infantry",
+      "role": 1,
+      "veh": 0,
+      "armor": null
+    },
+    "guards_troops_mp": {
+      "kind": "infantry",
+      "role": 1,
+      "veh": 0,
+      "armor": null
+    },
+    "penal_battalion_mp": {
+      "kind": "infantry",
+      "role": 1,
+      "veh": 0,
+      "armor": null
+    },
+    "shock_troops_mp": {
+      "kind": "infantry",
+      "role": 1,
+      "veh": 0,
+      "armor": null
+    },
+    "m2hb_50cal_hmg_soviet_squad_mp": {
+      "kind": "hmg",
+      "role": 2,
+      "veh": 0,
+      "armor": null
+    },
+    "cargo_plane_supply_drop_soviet_mp": {
+      "kind": "air",
+      "role": -1,
+      "veh": 0,
+      "armor": null
+    },
+    "il-2_stumovik_squad_advanced_mp": {
+      "kind": "air",
+      "role": -1,
+      "veh": 0,
+      "armor": null
+    },
+    "il-2_stumovik_squad_mp": {
+      "kind": "air",
+      "role": -1,
+      "veh": 0,
+      "armor": null
+    },
+    "il-2_stumovik_squad_rocket_strafe_mp": {
+      "kind": "air",
+      "role": -1,
+      "veh": 0,
+      "armor": null
+    },
+    "il-2_stumovik_strafing_run_mp": {
+      "kind": "air",
+      "role": -1,
+      "veh": 0,
+      "armor": null
+    },
+    "il-2_sturmovik_anti_tank_bomb_squad_mp": {
+      "kind": "air",
+      "role": -1,
+      "veh": 0,
+      "armor": null
+    },
+    "il-2_sturmovik_mark_vehicle_squad_mp": {
+      "kind": "air",
+      "role": -1,
+      "veh": 0,
+      "armor": null
+    },
+    "il-2_sturmovik_recon_squad_mp": {
+      "kind": "air",
+      "role": -1,
+      "veh": 0,
+      "armor": null
+    },
+    "il-2_sturmovik_rocket_sp_squad_mp": {
+      "kind": "air",
+      "role": -1,
+      "veh": 0,
+      "armor": null
+    },
+    "il-2_sturmovik_rocket_squad_mp": {
+      "kind": "air",
+      "role": -1,
+      "veh": 0,
+      "armor": null
+    },
+    "is-2_mp": {
+      "kind": "heavy",
+      "role": 8,
+      "veh": 1,
+      "armor": 340.0
+    },
+    "isu-152_mp": {
+      "kind": "td",
+      "role": 7,
+      "veh": 1,
+      "armor": 340.0
+    },
+    "katyusha_bm-13n_squad_mp": {
+      "kind": "rocket",
+      "role": 9,
+      "veh": 1,
+      "armor": 7.0
+    },
+    "kv-1_commander_mp": {
+      "kind": "heavy",
+      "role": 8,
+      "veh": 1,
+      "armor": 270.0
+    },
+    "kv-1_mp": {
+      "kind": "heavy",
+      "role": 8,
+      "veh": 1,
+      "armor": 340.0
+    },
+    "kv-2_mp": {
+      "kind": "heavy",
+      "role": 8,
+      "veh": 1,
+      "armor": 300.0
+    },
+    "kv-8_mp": {
+      "kind": "heavy",
+      "role": 8,
+      "veh": 1,
+      "armor": 260.0
+    },
+    "m1931_203mm_b-4_howitzer_artillery_commander_mp": {
+      "kind": "fixed_indirect",
+      "role": 3,
+      "veh": 0,
+      "armor": null
+    },
+    "m1931_203mm_b-4_howitzer_artillery_mp": {
+      "kind": "fixed_indirect",
+      "role": 3,
+      "veh": 0,
+      "armor": null
+    },
+    "m1937_152mm_ml_20_artillery_mp": {
+      "kind": "fixed_indirect",
+      "role": 3,
+      "veh": 0,
+      "armor": null
+    },
+    "m3a1_scout_car_squad_mp": {
+      "kind": "light",
+      "role": 5,
+      "veh": 1,
+      "armor": 3.799999952316284
+    },
+    "m5_halftrack__assault_squad_mp": {
+      "kind": "light",
+      "role": 5,
+      "veh": 1,
+      "armor": 28.5
+    },
+    "m5_halftrack_squad_mp": {
+      "kind": "light",
+      "role": 5,
+      "veh": 1,
+      "armor": 28.5
+    },
+    "soviet_76mm_sherman_mp": {
+      "kind": "medium",
+      "role": 6,
+      "veh": 1,
+      "armor": 160.0
+    },
+    "m1937_53-k_45mm_at_gun_squad_mp": {
+      "kind": "at",
+      "role": 4,
+      "veh": 0,
+      "armor": null
+    },
+    "m1942_zis-3_76mm_at_gun_squad_mp": {
+      "kind": "at",
+      "role": 4,
+      "veh": 0,
+      "armor": null
+    },
+    "su-76m_mp": {
+      "kind": "td",
+      "role": 7,
+      "veh": 1,
+      "armor": 70.0
+    },
+    "su-85_mp": {
+      "kind": "td",
+      "role": 7,
+      "veh": 1,
+      "armor": 140.0
+    },
+    "t-70m_mp": {
+      "kind": "light",
+      "role": 5,
+      "veh": 1,
+      "armor": 70.0
+    },
+    "t_34_76_squad_mp": {
+      "kind": "medium",
+      "role": 6,
+      "veh": 1,
+      "armor": 150.0
+    },
+    "t_34_85_advanced_squad_mp": {
+      "kind": "medium",
+      "role": 6,
+      "veh": 1,
+      "armor": 160.0
+    },
+    "t_34_85_squad_mp": {
+      "kind": "medium",
+      "role": 6,
+      "veh": 1,
+      "armor": 160.0
+    },
+    "zis_6_supply_truck_mp": {
+      "kind": "support",
+      "role": -1,
+      "veh": 0,
+      "armor": null
+    },
+    "zis_6_transport_truck_mp": {
+      "kind": "support",
+      "role": -1,
+      "veh": 1,
+      "armor": 20.0
+    },
+    "assault_pioneer_squad_mp": {
+      "kind": "engineer",
+      "role": 0,
+      "veh": 0,
+      "armor": null
+    },
+    "fallschirmjager_squad_mp": {
+      "kind": "infantry",
+      "role": 1,
+      "veh": 0,
+      "armor": null
+    },
+    "field_officer_squad_mp": {
+      "kind": "infantry",
+      "role": 1,
+      "veh": 0,
+      "armor": null
+    },
+    "terror_officer_squad_mp": {
+      "kind": "infantry",
+      "role": 1,
+      "veh": 0,
+      "armor": null
+    },
+    "jaeger_light_infantry_recon_squad_mp": {
+      "kind": "infantry",
+      "role": 1,
+      "veh": 0,
+      "armor": null
+    },
+    "obersoldaten_squad_mp": {
+      "kind": "infantry",
+      "role": 1,
+      "veh": 0,
+      "armor": null
+    },
+    "panzerfusilier_squad_mp": {
+      "kind": "infantry",
+      "role": 1,
+      "veh": 0,
+      "armor": null
+    },
+    "volksgrenadier_squad_mp": {
+      "kind": "infantry",
+      "role": 1,
+      "veh": 0,
+      "armor": null
+    },
+    "pak40_75mm_at_gun_squad_wg_mp": {
+      "kind": "at",
+      "role": 4,
+      "veh": 0,
+      "armor": null
+    },
+    "raketenwerfer43_88mm_puppchen_antitank_gun_squad_mp": {
+      "kind": "at",
+      "role": 4,
+      "veh": 0,
+      "armor": null
+    },
+    "flak_emplacement": {
+      "kind": "fixed_aa",
+      "role": 2,
+      "veh": 0,
+      "armor": null
+    },
+    "flak_emplacement_base": {
+      "kind": "fixed_aa",
+      "role": 2,
+      "veh": 0,
+      "armor": null
+    },
+    "grw34_81mm_mortar_squad_mp": {
+      "kind": "indirect",
+      "role": 3,
+      "veh": 0,
+      "armor": null
+    },
+    "le_ig_18_inf_support_gun_squad_mp": {
+      "kind": "indirect",
+      "role": 3,
+      "veh": 0,
+      "armor": null
+    },
+    "mg34_heavy_machine_gun_squad_mp": {
+      "kind": "hmg",
+      "role": 2,
+      "veh": 0,
+      "armor": null
+    },
+    "mg42_heavy_machine_gun_squad_wg_mp": {
+      "kind": "hmg",
+      "role": 2,
+      "veh": 0,
+      "armor": null
+    },
+    "pak43_88mm_at_gun_squad_westgerman_mp": {
+      "kind": "fixed_at",
+      "role": 4,
+      "veh": 0,
+      "armor": null
+    },
+    "goliath_mp": {
+      "kind": "light",
+      "role": 5,
+      "veh": 1,
+      "armor": 0.0
+    },
+    "mortar_250_halftrack_squad_westgerman_mp": {
+      "kind": "indirect",
+      "role": 3,
+      "veh": 1,
+      "armor": 11.0
+    },
+    "sdkfz_251_17_flak_halftrack_squad_mp": {
+      "kind": "light",
+      "role": 5,
+      "veh": 1,
+      "armor": 11.0
+    },
+    "sdkfz_251_20_ir_searchlight_halftrack_squad_mp": {
+      "kind": "support",
+      "role": -1,
+      "veh": 1,
+      "armor": 11.0
+    },
+    "sdkfz_251_wurfrahmen_40_halftrack_squad_mp": {
+      "kind": "rocket",
+      "role": 9,
+      "veh": 1,
+      "armor": 11.0
+    },
+    "hetzer_squad_mp": {
+      "kind": "medium",
+      "role": 6,
+      "veh": 1,
+      "armor": 180.0
+    },
+    "okw_howitzer_105mm_le_fh18_artillery_mp": {
+      "kind": "fixed_indirect",
+      "role": 3,
+      "veh": 0,
+      "armor": null
+    },
+    "jagdpanzer_tank_destroyer_squad_mp": {
+      "kind": "td",
+      "role": 7,
+      "veh": 1,
+      "armor": 230.0
+    },
+    "jagdtiger_td_squad_mp": {
+      "kind": "td",
+      "role": 7,
+      "veh": 1,
+      "armor": 450.0
+    },
+    "command_king_tiger_squad_mp": {
+      "kind": "heavy",
+      "role": 8,
+      "veh": 1,
+      "armor": 375.0
+    },
+    "king_tiger_squad_mp": {
+      "kind": "heavy",
+      "role": 8,
+      "veh": 1,
+      "armor": 375.0
+    },
+    "kubelwagen_squad_mp": {
+      "kind": "light",
+      "role": 5,
+      "veh": 1,
+      "armor": 3.0
+    },
+    "opel_blitz_squad_mp": {
+      "kind": "support",
+      "role": -1,
+      "veh": 1,
+      "armor": 4.0
+    },
+    "ostwind_squad_westgerman_mp": {
+      "kind": "medium",
+      "role": 6,
+      "veh": 1,
+      "armor": 110.0
+    },
+    "panther_ausf_g_squad_mp": {
+      "kind": "medium",
+      "role": 6,
+      "veh": 1,
+      "armor": 260.0
+    },
+    "panther_commander_squad_mp": {
+      "kind": "medium",
+      "role": 6,
+      "veh": 1,
+      "armor": 260.0
+    },
+    "panzer_ii_luchs_squad_dummy_mp": {
+      "kind": "light",
+      "role": 5,
+      "veh": 1,
+      "armor": 55.0
+    },
+    "panzer_ii_luchs_squad_mp": {
+      "kind": "light",
+      "role": 5,
+      "veh": 1,
+      "armor": 55.0
+    },
+    "panzer_iv_ausf_j_battle_group_mp": {
+      "kind": "medium",
+      "role": 6,
+      "veh": 1,
+      "armor": 234.0
+    },
+    "armored_car_sdkfz_234_squad_mp": {
+      "kind": "light",
+      "role": 5,
+      "veh": 1,
+      "armor": 25.0
+    },
+    "scout_car_sdkfz221_mp": {
+      "kind": "light",
+      "role": 5,
+      "veh": 1,
+      "armor": 5.400000095367432
+    },
+    "sturmtiger_squad_mp": {
+      "kind": "heavy",
+      "role": 8,
+      "veh": 1,
+      "armor": 220.0
+    },
+    "sws_halftrack_squad_mp": {
+      "kind": "support",
+      "role": -1,
+      "veh": 1,
+      "armor": 4.0
+    },
+    "west_german_tiger_squad_mp": {
+      "kind": "heavy",
+      "role": 8,
+      "veh": 1,
+      "armor": 300.0
+    }
+  },
+  "EBP": {
+    "rifle_command_mp": {
+      "kind": "hq",
+      "role": -1,
+      "veh": 0,
+      "armor": null
+    },
+    "aef_mg_nest_perimeter_mp": {
+      "kind": "fixed_defence",
+      "role": 2,
+      "veh": 0,
+      "armor": null
+    },
+    "fighting_position_mp": {
+      "kind": "fixed_defence",
+      "role": 2,
+      "veh": 0,
+      "armor": null
+    },
+    "fighting_position_riflemen_mp": {
+      "kind": "fixed_defence",
+      "role": 2,
+      "veh": 0,
+      "armor": null
+    },
+    "british_hq_truck_mp": {
+      "kind": "hq",
+      "role": -1,
+      "veh": 0,
+      "armor": null
+    },
+    "brit_forward_hq_commander_mp": {
+      "kind": "mounted",
+      "role": -1,
+      "veh": 0,
+      "armor": null
+    },
+    "brit_forward_hq_mp": {
+      "kind": "mounted",
+      "role": -1,
+      "veh": 0,
+      "armor": null
+    },
+    "brit_weapon_rack_bren_lmg_mp": {
+      "kind": "mounted",
+      "role": -1,
+      "veh": 0,
+      "armor": null
+    },
+    "brit_weapon_rack_piat_launcher_mp": {
+      "kind": "mounted",
+      "role": -1,
+      "veh": 0,
+      "armor": null
+    },
+    "british_bunker_starting_position_mp": {
+      "kind": "fixed_defence",
+      "role": 2,
+      "veh": 0,
+      "armor": null
+    },
+    "brit_17_pounder_gun_mp": {
+      "kind": "mounted",
+      "role": -1,
+      "veh": 0,
+      "armor": null
+    },
+    "brit_17_pounder_pit_commander_mp": {
+      "kind": "mounted",
+      "role": -1,
+      "veh": 0,
+      "armor": null
+    },
+    "brit_17_pounder_pit_mp": {
+      "kind": "mounted",
+      "role": -1,
+      "veh": 0,
+      "armor": null
+    },
+    "brit_25_pounder_howitzer_mp": {
+      "kind": "mounted",
+      "role": -1,
+      "veh": 0,
+      "armor": null
+    },
+    "brit_3_inch_mortar_emplacement": {
+      "kind": "mounted",
+      "role": -1,
+      "veh": 0,
+      "armor": null
+    },
+    "brit_3_inch_mortar_emplacement_commander_mp": {
+      "kind": "mounted",
+      "role": -1,
+      "veh": 0,
+      "armor": null
+    },
+    "brit_bofors_40mm_autocannon_commander_mp": {
+      "kind": "mounted",
+      "role": -1,
+      "veh": 0,
+      "armor": null
+    },
+    "brit_bofors_40mm_autocannon_mp": {
+      "kind": "mounted",
+      "role": -1,
+      "veh": 0,
+      "armor": null
+    },
+    "german_hq_mp": {
+      "kind": "hq",
+      "role": -1,
+      "veh": 0,
+      "armor": null
+    },
+    "axis_bunker_starting_position_mp": {
+      "kind": "fixed_defence",
+      "role": 2,
+      "veh": 0,
+      "armor": null
+    },
+    "bunker_mp": {
+      "kind": "fixed_defence",
+      "role": 2,
+      "veh": 0,
+      "armor": null
+    },
+    "bunker_of_death_mp": {
+      "kind": "fixed_defence",
+      "role": 2,
+      "veh": 0,
+      "armor": null
+    },
+    "concrete_bunker_commander_mp": {
+      "kind": "fixed_defence",
+      "role": 2,
+      "veh": 0,
+      "armor": null
+    },
+    "hq_mp": {
+      "kind": "hq",
+      "role": -1,
+      "veh": 0,
+      "armor": null
+    },
+    "dshk_38_commander_machine_gun_nest_mp": {
+      "kind": "fixed_defence",
+      "role": 2,
+      "veh": 0,
+      "armor": null
+    },
+    "machine_gun_nest_mp": {
+      "kind": "fixed_defence",
+      "role": 2,
+      "veh": 0,
+      "armor": null
+    },
+    "heavy_armor_support_mp": {
+      "kind": "sws_medical",
+      "role": -1,
+      "veh": 0,
+      "armor": null
+    },
+    "west_german_hq_mp": {
+      "kind": "hq",
+      "role": -1,
+      "veh": 0,
+      "armor": null
+    },
+    "infantry_support_mp": {
+      "kind": "sws_flak",
+      "role": 2,
+      "veh": 0,
+      "armor": null
+    },
+    "light_armor_support_mp": {
+      "kind": "sws_repair",
+      "role": -1,
+      "veh": 0,
+      "armor": null
+    },
+    "base_flak_gun_mp": {
+      "kind": "fixed_defence",
+      "role": 2,
+      "veh": 0,
+      "armor": null
+    },
+    "bunker_westgerman_mp": {
+      "kind": "fixed_defence",
+      "role": 2,
+      "veh": 0,
+      "armor": null
+    },
+    "flak_emplacement": {
+      "kind": "mounted",
+      "role": -1,
+      "veh": 0,
+      "armor": null
+    },
+    "flak_emplacement_base": {
+      "kind": "mounted",
+      "role": -1,
+      "veh": 0,
+      "armor": null
+    }
+  }
+}

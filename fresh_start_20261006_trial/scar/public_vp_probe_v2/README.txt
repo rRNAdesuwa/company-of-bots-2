@@ -1,7 +1,0 @@
-Private public VP ticker source v2. Not loaded or adopted.
-
-The only Lua source differences are two World_GetTeamVictoryTicker names changed to VPTicker_GetTeamTickers: the call and recorded getter name. No team+1 remap or engine fallback. Retail vptickerwin-annihilate_functions.scar initializes team_data with Player_GetTeam at 141-147 and returns that key at 379-383; its player getter 389-391 uses the same raw key. Existing observer status already calls this helper and recorded [500,500,null,null]. The current engine getter API does not specify indexing; no independent engine getter indexing proof is claimed. CCM winner representation and terminal qualification are untouched.
-
-Controlled resources, owner/request/role/token/sequence checks, exact FOW, one callback clock, optional population, unavailable/null semantics and envelope schema are unchanged. The encoder presently ignores player_information, so this source fix alone does not improve model inputs. Public-map coordinates remain a separate gap.
-
-Four Lua5.1 synthetic tests passed 9152e8 exit0 (0.018s test body): real retail helper body with raw team0/1, missing/invalid helper remains unavailable without fallback, shared team queried once, stock/owner/clock/FOW byte-fields equal original. No game/model/native/process control was executed. Current games and original SCAR/READY are unchanged. Future root adoption must explicitly pin this new combined source and preserve original attempt source evidence.

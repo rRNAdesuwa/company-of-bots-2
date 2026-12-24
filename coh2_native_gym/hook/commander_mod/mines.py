@@ -7,18 +7,15 @@ import re
 from sga import ARCH, ROOT, HERE, RULES, Sga, require, save
 
 # Source row IDs are checked by name, hash and builder linkage, never sent as commands.
-SPEC = {
-    "tm35": (8280, 5681, 30, "soviet_mine_mp"),
-    "demo": (8280, 5107, 65, "demo_charge_mp"),
-    "teller": (8172, 5488, 50, "teller_mine_mp"),
-    "field": (8172, 5473, 15, "mine_field_mp"),
-}
-WEAPONS = {5681: 12164, 5488: 11713, 5471: 11709, 5107: 12157}
+from sga import COMMANDERS, GAME
+
+SPEC = {k: (r["builder"], r["entity"], r["munitions"], r["name"]) for k, r in COMMANDERS["mines"].items()}
+WEAPONS = {int(k): v for k, v in COMMANDERS["weapons"].items()}
 
 
 def verify():
     ids = {998, 5469, 8172, 8280, 5473, *WEAPONS, *WEAPONS.values()}
-    arcs = [Sga(p/'AttribArchive.sga') for p in (ARCH, ROOT/'game/CoH2/Archives')]
+    arcs = [Sga(p/'AttribArchive.sga') for p in (ARCH, GAME/'CoH2/Archives')]
     sources, b, names = {}, {}, {}
     with RULES.open('rb') as f:
         for i, line in enumerate(f, 1):

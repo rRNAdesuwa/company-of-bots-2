@@ -4,18 +4,29 @@ import json
 import os
 from pathlib import Path
 import shutil
-import tempfile
-from contextlib import contextmanager
 
-GYM = Path(__file__).resolve().parent
-POOL = Path(r"F:\Programs\Promoter_Game_training\coh2training\native_gym_workers")
-ARCHIVES = POOL / "sov_d2_fix_1215_w00" / "engine" / "CoH2" / "Archives"
-LOCAL_ITEMS_DIR = (POOL.parent / "fresh_start_20261006_trial" / "human_input_v68" /
-                   "diagnostics" / "ai_owner_pilot_v84_catalog_missing" / "physical_instance" / "user")
+from promoter_coh2.settings import GYM, SEED, config
+
+ARCHIVES = SEED / "engine/CoH2/Archives"
+LOCAL_ITEMS_DIR = Path.home() / "Documents/My Games/Company of Heroes 2"
+
+
+def write_display(user):
+    """Render a private graphics profile from numeric display defaults."""
+    spec = config("display")
+    rows = ["configuration = {"]
+    for key, (index, value, kind) in spec["settings"].items():
+        if not key.isidentifier() or not all(isinstance(x, (int, float)) for x in (index, value, kind)):
+            raise ValueError("Invalid graphics setting")
+        rows.append(f'  [{index}] = {{ setting = "{key}", value = {value}, valueType = {kind}, }},')
+    rows.extend(["}", f'version = {int(spec["version"])}', ""])
+    (user / "configuration_system.lua").write_text("\n".join(rows), encoding="utf8")
 
 
 def _seed(human):
-    return POOL / ("sov_d2_fix_1215_w00" if human else "gym_w92")
+    if not human:
+        raise ValueError("V2 requires a private two-slot seed")
+    return SEED
 
 
 def local_items(seed_user):
@@ -45,47 +56,6 @@ def stage_local_items(user, seed_user=None):
     target = user / source.name
     if source != target:
         shutil.copy2(source, target)
-
-
-@contextmanager
-def private_archive_pool(*, human=None, preserve_on_error=False):
-    """Share the existing staged archives without copying them to the gym."""
-    if not (ARCHIVES / "Data.sga").is_file():
-        raise FileNotFoundError(f"No staged archive pool at {ARCHIVES}")
-    if human is not None:
-        # Fail once, before allocating a pool or starting eight workers.
-        seed_user = _seed(human) / "user"
-        items = local_items(seed_user)
-        location = "seed" if items.parent == seed_user else "local"
-        print(f"[STAGING] active_user_items={location} bytes={items.stat().st_size}", flush=True)
-    scratch = Path(tempfile.mkdtemp(prefix=".gym_pool_", dir=GYM)).resolve()
-    if scratch.parent != GYM or not scratch.name.startswith(".gym_pool_"):
-        raise ValueError(f"Unexpected staging directory: {scratch}")
-    old = os.environ.get("COH2_GYM_ARCHIVES")
-    preserve = False
-    try:
-        import _winapi
-        archives = scratch / "Archives"
-        _winapi.CreateJunction(str(ARCHIVES), str(archives))
-        os.environ["COH2_GYM_ARCHIVES"] = str(archives)
-        try:
-            yield
-        except BaseException:
-            preserve = preserve_on_error
-            raise
-    finally:
-        if old is None:
-            os.environ.pop("COH2_GYM_ARCHIVES", None)
-        else:
-            os.environ["COH2_GYM_ARCHIVES"] = old
-        # rmdir on a Windows junction removes only the link. shutil.rmtree
-        # also skips junction contents on supported versions of Python.
-        if archives.is_junction():
-            archives.rmdir()
-        if preserve:
-            print(f"[STAGING] retained after error: {scratch}", flush=True)
-        else:
-            shutil.rmtree(scratch)
 
 
 def _checked_root(root):
@@ -136,20 +106,20 @@ def stage_private(root, scar, human):
     import _winapi
     local = Path(os.environ["COH2_GYM_ARCHIVES"]).resolve()
     if local != ARCHIVES.resolve() or not (local / "Data.sga").is_file():
-        raise ValueError("Expected the staged F: archive pool")
+        raise ValueError("Expected the authorized private archive pool")
     _winapi.CreateJunction(str(local), str(archives))
     for name in ("live.dat", "configuration_user.lua", "local.ini"):
         for p in (seed / "user").glob(name):
             shutil.copy2(p, user / p.name)
     stage_local_items(user, seed / "user")
-    shutil.copy2(GYM / "template_configuration_system.lua", user / "configuration_system.lua")
+    write_display(user)
     policy = json.loads((seed / "authorization.json").read_text(encoding="utf-8"))
     policy.update(game_executable=str(engine / "Coh2Battle.exe"), steam_api=str(engine / "steam_api64.dll"))
     auth = root / "authorization.json"
     auth.write_text(json.dumps(policy), encoding="utf-8")
     dest = root / "battle_observer.scar"
     dest.write_text(scar.read_text(encoding="utf-8").replace(
-        "E:/work/Programming/Promoter_Game_training/game/", engine.as_posix() + "/"), encoding="utf-8")
+        "@COH2_ENGINE@/", engine.as_posix() + "/"), encoding="utf-8")
     info.update(engine=str(engine), user_data=str(user), scar=str(dest), authorization=str(auth),
                 scar_sha256=hashlib.sha256(dest.read_bytes()).hexdigest())
     return info

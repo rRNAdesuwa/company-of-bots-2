@@ -1,0 +1,52 @@
+{
+  "format": "MJA4",
+  "language": "zh",
+  "embedding": false,
+  "hidden": 128,
+  "latent": 64,
+  "action": 48,
+  "experts": 6,
+  "limit": 20,
+  "modes": [
+    "silent",
+    "speak",
+    "continue",
+    "yield_barge_in",
+    "pivot_ack"
+  ],
+  "threads": 4,
+  "seeds": [
+    42,
+    73
+  ],
+  "stages": {
+    "sensor": [
+      800,
+      0.0012
+    ],
+    "gain": [
+      400,
+      0.024
+    ],
+    "turn": [
+      750,
+      0.012
+    ],
+    "narration": [
+      2400,
+      0.0018
+    ],
+    "invariance": [
+      600,
+      0.0008
+    ]
+  },
+  "paths": {
+    "output": "outputs",
+    "phase2": "verified/phase2",
+    "phase3": "verified/phase3",
+    "corpus": "corpus",
+    "split": "episodes.json",
+    "base": "../coh2_sim_lab/checkpoints_v93_sov_s3"
+  }
+}

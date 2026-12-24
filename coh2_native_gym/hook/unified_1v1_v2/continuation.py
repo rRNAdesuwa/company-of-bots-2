@@ -1,6 +1,6 @@
 """Validate U1V2 parents offline, then stage immutable copies beside the U1V1 anchor."""
 from pathlib import Path
-import math
+import numpy as np
 import re
 import shutil
 import struct
@@ -16,9 +16,9 @@ def completed_round(value):
         return value
     if isinstance(value,str) and value.isdecimal():
         return int(value)
-    # R118 records a range plus a summary. Never infer the round from
-    # the trailing game counts or modify the archive to make it parse.
-    match = re.fullmatch(r'(\d+)\.\.(\d+) \((\d+) rounds, \d+ train \+ \d+ eval\)',str(value))
+    # R187 labels its training count "german train". R118 omits the faction.
+    # Keep the full range check independent of the trailing game counts.
+    match = re.fullmatch(r'(\d+)\.\.(\d+) \((\d+) rounds, \d+ (?:german )?train \+ \d+ eval\)',str(value))
     require(match is not None, 'archive completed rounds')
     start,end,count=map(int,match.groups())
     require(0<start<=end and count==end-start+1,'archive round range')
@@ -31,8 +31,8 @@ def check_adam(path, host, gen):
     magic, side, generation, step = struct.unpack_from('<4i', data)
     require((magic,side,generation)==(ADAM,HOSTS.index(host),gen) and 0<=step<2**31-4,
             'Adam provenance')
-    moments = memoryview(data)[16:].cast('f')
-    require(all(map(math.isfinite,moments)) and min(moments[N:])>=0, 'Adam moments')
+    moments = np.frombuffer(data, '<f4', offset=16)
+    require(np.isfinite(moments).all() and moments[N:].min()>=0, 'Adam moments')
     return step
 
 
@@ -58,6 +58,10 @@ def describe(path, host, reset):
     # Archived peaks can predate the last completed schedule. Avoid replaying
     # its training rosters, while incrementing each policy's actual generation.
     last = gen-origin
+    if "through_round" in meta:
+        through = meta["through_round"]
+        require(type(through) is int and last <= through < 2**31 - 1, "invalid schedule progress")
+        last = through
     name = re.fullmatch(r'round_(\d+)',path.parent.name)
     if name:
         last = max(last,int(name[1]))
@@ -66,12 +70,31 @@ def describe(path, host, reset):
     if name and path.parent.parent.name==host and manifest.is_file():
         data = load(manifest)
         manifest_sha = sha(manifest)
-        entries = [e['files'] for e in data['entries'] if e['host']==host and e['round']==path.parent.name]
+        if 'completed_rounds' in data:
+            entries = [e['files'] for e in data['entries'] if e['host']==host and e['round']==path.parent.name]
+            through = completed_round(data['completed_rounds'])
+        else:
+            # Single-faction exports list full filenames and no schedule field.
+            # Only verified rounds in this archive can advance the schedule.
+            require(Path(data['archive'])==manifest.parent, 'archive location')
+            rounds = {}
+            for e in data['entries']:
+                label, files = e['round'], e['files']
+                require(re.fullmatch(r'round_[0-9]{4,}',label) and label not in rounds and
+                        set(files)=={host+'.'+x for x in ('bin','opt','json')}, 'archive entry')
+                for filename, item in files.items():
+                    f = path.parent.parent/label/filename
+                    require(f==f.resolve()==Path(item['path']) and f.stat().st_size==item['bytes']
+                            and sha(f)==item['sha256'], 'archive digest '+filename)
+                rounds[label] = {Path(n).suffix[1:]:v for n,v in files.items()}
+            require(path.parent.name in rounds, 'archive entry')
+            entries = [rounds[path.parent.name]]
+            through = max(int(label[6:]) for label in rounds)
         require(len(entries)==1,'archive entry')
         for ext, value in [('bin',digest),('json',sha(sidecar)),('opt',opt_sha)]:
             if value is not None:
                 require(entries[0][ext]['sha256']==value,'archive digest '+ext)
-        last = max(last,completed_round(data['completed_rounds']))
+        last = max(last,through)
     return dict(source=str(path),sha=digest,gen=gen,source_parent=meta.get('parent'),
                 source_json_sha=sha(sidecar) if sidecar.exists() else None,
                 manifest_sha=manifest_sha,through_round=last,opt=opt_sha,step=step,
