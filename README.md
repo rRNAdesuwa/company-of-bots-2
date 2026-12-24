@@ -2,7 +2,7 @@
 
 # Company of Bots 2
 
-面向正版《英雄连 2》（`RelicCoH2.exe`）的开源真引擎强化学习与原生多模态工程。相比网络结构本身，本仓库的核心价值在于**对《英雄连 2》引擎的逆向接入、严格的战争迷雾（FOW）观测采集、帧内命令执行与状态回读、以及可直接用于策略学习的二进制轨迹后处理管线**。
+面向正版《英雄连 2》（`RelicCoH2.exe`）的开源真引擎强化学习与原生多模态项目。工程涵盖四个协同部分：**《英雄连 2》原生引擎逆向接入、FOW 观测采集与二进制轨迹后处理管线、双脑连续时间液态神经网（Dual-Brain CfC LNN-MoE）联合决策模型（`U1V2`），以及纯中文无 `nn.Embedding` 的原生全双工多模态模块**。
 
 [下载 Windows x64 最小运行包](https://github.com/rRNAdesuwa/company-of-bots-2/releases/download/v2.0.0/company-of-bots-2-minimal-runtime-v2.0.0-win64.zip) · [Hugging Face 权重仓](https://huggingface.co/rrnadesu/company-of-bots-2) · [逆向与数据管线详解](docs/COH2_REVERSE_ENGINEERING_AND_DATA.md) · [架构与训练流程](docs/ARCHITECTURE_AND_TRAINING.md) · [Agent 自动部署手册](AGENTS.md) · [MIT License](LICENSE)
 
@@ -55,9 +55,9 @@
 
 ---
 
-## 4. 数据采集与后处理管线（核心工程）
+## 4. 模型训练、数据采集与后处理管线
 
-`model.py` 很容易重写，真正决定策略能否在真实 RTS 引擎里稳定收敛的是**高质量数据采集、严格真伪校验与训练/推理分布对齐**：
+项目使用双脑连续时间液态神经网与稀疏混合专家主干（`U1V2`, Dual-Brain CfC LNN-MoE + 24 个条件战术头，共 `102,377` 参数，毫秒级纯 CPU 推理），并与以下真引擎数据采集和后处理链路配合完成端到端强化学习：
 
 1. **多进程隔离真引擎采集（[episodes.py](coh2_native_gym/hook/unified_1v1_v2/episodes.py)、[pool_storage.py](coh2_native_gym/hook/unified_1v1_v2/pool_storage.py)）**  
    每个并发 worker 运行在独立私有副本沙盒中，带进程互斥锁、可用内存/并发限流（`COH2_V2_MAX_WORKERS`）、强制训练禁录（`.rec=0`）与干净关停核验，单槽瞬时引擎异常独立隔离重试，绝不将残局混入训练批。
