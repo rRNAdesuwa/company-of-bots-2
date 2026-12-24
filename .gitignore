@@ -83,6 +83,7 @@ __pycache__/
 /docs/*
 !/docs/TERMINOLOGY.md
 !/docs/ARCHITECTURE_AND_TRAINING.md
+!/docs/COH2_REVERSE_ENGINEERING_AND_DATA.md
 /coh2_sim_lab/*
 !/coh2_sim_lab/coh2_lnn_moe.h
 !/coh2_sim_lab/coh2_unit_table.h
